@@ -10,14 +10,23 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .report import DEFAULT, PENALTIES, VIEWS, backtest, build
+from .report import (
+    DEFAULT,
+    MAX_AGE,
+    PENALTIES,
+    VIEWS,
+    WORKLOADS,
+    backtest,
+    build,
+    forecast,
+)
 from .sources import SOURCES, Source, valid_name, workload
 
 CACHE = Path(os.getenv("XDG_CACHE_HOME", Path.home() / ".cache")) / "model-pulse"
 CONFIG = Path(os.getenv("XDG_CONFIG_HOME", Path.home() / ".config")) / "model-pulse"
-STATE = CACHE / "public-v2.json"
+STATE = CACHE / "public-v3.json"
 PREFS = CONFIG / "public.json"
-VERSION = 2
+VERSION = 3
 AGENT = "which-llm-today/1.0 (+https://github.com/PSilvestre/which-llm-today)"
 LIMIT = 16 * 1024 * 1024
 
@@ -66,6 +75,10 @@ def _preferences(warnings: list[str]) -> dict:
             warnings.append("Invalid legacy watchlist.")
     names = raw.get("models", DEFAULT)
     view = raw.get("view", "q")
+    mode = raw.get("workload", "coding")
+    if not isinstance(mode, str) or mode not in WORKLOADS:
+        warnings.append("Invalid workload. Using Coding.")
+        mode = "coding"
     penalty = raw.get("penalty", 2)
     disabled = raw.get("disabled", [k for k, s in SOURCES.items() if not s.default])
     if (
@@ -89,6 +102,7 @@ def _preferences(warnings: list[str]) -> dict:
         disabled = [k for k, s in SOURCES.items() if not s.default]
     return {
         "models": names.copy(),
+        "workload": mode,
         "view": view,
         "penalty": penalty,
         "disabled": disabled,
@@ -108,6 +122,10 @@ def _edit(prefs: dict, action: str, value: str | None) -> None:
         if value not in VIEWS:
             raise ValueError("choose a view from " + ", ".join(VIEWS))
         prefs["view"] = value
+    elif action == "workload":
+        if value not in WORKLOADS:
+            raise ValueError("choose coding, general or creative")
+        prefs["workload"] = value
     elif action == "penalty":
         if float(value) not in PENALTIES:
             raise ValueError("invalid penalty")
@@ -282,6 +300,21 @@ def _snapshot(today: str, prefs: dict, warnings: list[str]) -> dict:
                 else:
                     points[name] = history
         if active:
+            if key == "arena":
+                category = "code" if prefs["workload"] == "coding" else "overall"
+                points = {
+                    n: {d: item[category] for d, item in h.items() if category in item}
+                    for n, h in points.items()
+                }
+            elif key in ("terminal", "duration"):
+                try:
+                    points = spec.read(
+                        (CONFIG / f"public-{key}.csv").read_bytes(), today
+                    )
+                except FileNotFoundError:
+                    pass
+                except (ValueError, KeyError, TypeError, OSError, csv.Error):
+                    errors.add("Invalid local reference")
             data[key] = workload() if key == "tasks" else points
         status[key] = {
             "enabled": active,
@@ -298,15 +331,26 @@ def _snapshot(today: str, prefs: dict, warnings: list[str]) -> dict:
 
 def execute(action: str, value: str | None = None, *, demo: bool = False) -> dict:
     """Return a consistent snapshot. Only sync and refresh may contact publishers."""
-    edits = {"add", "remove", "view", "penalty", "enable", "disable", "reset"}
+    edits = {
+        "workload",
+        "add",
+        "remove",
+        "view",
+        "penalty",
+        "enable",
+        "disable",
+        "reset",
+    }
     if action not in edits and (
-        action not in {"show", "sync", "refresh", "backtest"} or value is not None
+        action not in {"show", "sync", "refresh", "backtest", "predictions"}
+        or value is not None
     ):
         raise ValueError("invalid command or unexpected value")
     if demo:
         prefs = {
             "view": "q",
             "models": DEFAULT.copy(),
+            "workload": "coding",
             "penalty": 2,
             "disabled": ["margin"],
         }
@@ -335,7 +379,7 @@ def execute(action: str, value: str | None = None, *, demo: bool = False) -> dic
         if os.environ.get("WLT_DEMO_TRAY"):
             return _demo_report(action, prefs)
         state = _snapshot(today.isoformat(), prefs, warnings)
-    return _report(action, prefs, state, today)
+        return _report(action, prefs, state, today)
 
 
 def _demo_report(action: str, prefs: dict) -> dict:
@@ -349,8 +393,105 @@ def _demo_report(action: str, prefs: dict) -> dict:
     return _report(action, prefs, state, TODAY)
 
 
+def _journal(
+    prefs: dict, report: dict, state: dict, today: date, save: bool
+) -> list[dict]:
+    """Append observations under the preferences lock. Never rewrite a recorded pick."""
+    path = CONFIG / "public-predictions.json"
+    warnings: list[str] = []
+    log = _load(path, warnings)
+    entries = log.get("entries", [])
+    fields = {
+        "cohort",
+        "forecast",
+        "recorded",
+        "asOf",
+        "view",
+        "penalty",
+        "lead",
+        "evidence",
+    }
+    if (
+        warnings
+        or not isinstance(entries, list)
+        or any(
+            not isinstance(e, dict)
+            or not fields <= e.keys()
+            or not all(
+                isinstance(e[k], str)
+                for k in ("recorded", "asOf", "view", "lead", "evidence")
+            )
+            for e in entries
+        )
+    ):
+        report["warnings"].append("Invalid prediction log. Recording paused.")
+        return []
+    mode = prefs["workload"]
+    cohort = {
+        "models": prefs["models"],
+        "workload": mode,
+        "live": "live" not in prefs["disabled"],
+    }
+    matching = [r for r in entries if r.get("cohort") == cohort]
+    if save and (report["lead"] or report["qualityDate"]):
+        day = report["qualityDate"]
+        f = None
+        if day and (today - date.fromisoformat(day)).days <= MAX_AGE:
+            f = forecast(state["data"], prefs["models"], day)
+        row = {
+            "recorded": today.isoformat(),
+            "cohort": cohort,
+            "forecast": f,
+            **{
+                k: report[k]
+                for k in (
+                    "view",
+                    "penalty",
+                    "asOf",
+                    "lead",
+                    "gap",
+                    "confidence",
+                    "why",
+                    "evidence",
+                    "taskSource",
+                    "taskDate",
+                )
+            },
+            "values": {m["name"]: m["value"] for m in report["models"]},
+        }
+        if not matching or matching[-1] != row:
+            entries.append(row)
+            matching.append(row)
+            _write(path, {"entries": entries})
+    return matching
+
+
 def _report(action: str, prefs: dict, state: dict, today: date) -> dict:
-    report = build(state, prefs["models"], today, prefs["view"], prefs["penalty"])
+    mode = prefs["workload"]
+    report = build(state, prefs["models"], today, prefs["view"], prefs["penalty"], mode)
+    saved = []
+    if not report["demo"] and action != "show":
+        saved = _journal(
+            prefs, report, state, today, action not in ("predictions", "backtest")
+        )
+    if action == "predictions":
+        report["predictions"] = saved
     if action == "backtest":
-        report["backtest"] = backtest(state["data"], prefs["models"], today.isoformat())
+        try:
+            report["backtest"] = backtest(
+                state["data"],
+                prefs["models"],
+                today.isoformat(),
+                saved=saved,
+                workload=mode,
+            )
+        except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+            if not saved:
+                raise
+            report["warnings"].append(
+                "Invalid prediction log. Showing reconstructed results only."
+            )
+            report["backtest"] = backtest(
+                state["data"], prefs["models"], today.isoformat(), workload=mode
+            )
     return report

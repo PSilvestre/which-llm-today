@@ -3,6 +3,7 @@
 Compare quality over time, then see what changes when you factor in cost and completion time.</p>
 
 <p align="center">
+  <a href="https://which-llm-today.pedrosilvestre.com/">Compare models online</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#desktop">Desktop</a> ·
   <a href="which_llm_today/METHOD.md">Scoring and sources</a> ·
@@ -10,15 +11,25 @@ Compare quality over time, then see what changes when you factor in cost and com
 </p>
 
 <p align="center">
-  <img src="docs/demo.webp" width="524" alt="The graph tracks three models. Toggling cost and time changes the recommendation. The Sources tab shows individual measurements."><br>
+  <img src="docs/demo.webp" width="524" alt="The graph tracks four models. Toggling cost and time changes the recommendation. The Sources tab shows individual measurements."><br>
   <sub>The shared desktop panel with simulated data. Live releases are sparser.</sub>
 </p>
 
-Start with **Claude Fable 5.2**, **Claude Opus 5.5** and **GPT-6.3 Astra**. Add models from the local catalog. Hover over the graph to inspect a day, open **Why?** to see how close the race is, or switch to **Sources** to check the evidence.
+Start with **Claude Fable 5.2**, **Claude Opus 5.5**, **GPT-6.3 Astra** and **Gemini 4 Neon**. Add models from the local catalog. Hover over the graph to inspect a day, open **Why?** to see how close the race is, or switch to **Sources** to check the evidence.
 
-- **Quality** uses Agent Arena releases at Max effort. A small LiveNerf adjustment applies when comparable measurements exist.
-- **Cost** and **Time** use two Blender coding tasks at High effort from a fixed December 2026 benchmark. These figures describe that workload. They cannot predict your bill or the time for your next task.
-- **Dashed lines** guide the eye across missing days. Only measured points count. A single point can have a dashed line across the whole graph.
+Gemini 4 Neon uses Arena’s xHigh runs. The other defaults use Max. The Blender study has no Neon measurements.
+
+The workload menu changes what the graph measures.
+
+| Workload | Quality | Cost | Time |
+| --- | --- | --- | --- |
+| **Coding** · default | Arena Code at Max, with a small LiveNerf adjustment when available | Arena median at Max across all workloads | Local Terminal-Bench 4.1 reference, then Arena if available |
+| **General** | Arena Overall at Max | Arena median at Max | Local Arena median at Max |
+| **Creative** | Arena Overall as a proxy | Two Blender tasks at High | Same Blender runs |
+
+**Using Time** in Coding or General requires a [local reference](which_llm_today/METHOD.md#local-duration-references). The public Arena download includes cost history but omits duration. Select Creative to try all seven views with the bundled Blender study. When Coding uses Terminal-Bench for time, Cost switches to the same study so both figures describe the same tasks.
+
+**Dashed lines** show missing days. A single point can have a dashed guide across the graph. The label **1 date** means the model has one published quality observation. It can rank today but has no measured trend yet.
 
 ## Quick start
 
@@ -46,6 +57,7 @@ Keep the checkout in place. Tray startup is optional. Use `just tray-autostart e
 ## Terminal
 
 ```sh
+which-llm-today workload coding  # or general, creative
 which-llm-today view qc          # quality and cost
 which-llm-today why              # intervals, adjustments and sensitivity
 which-llm-today history arena    # original index by release date
@@ -55,16 +67,17 @@ which-llm-today add "Claude Sonnet 5.5"
 which-llm-today remove "Claude Sonnet 5.5"
 which-llm-today disable tokrate  # stop fetching and hide its data
 which-llm-today enable tokrate
-which-llm-today backtest         # compare with the next Arena release
+which-llm-today predictions      # local picks as they appeared
+which-llm-today backtest         # winner accuracy, gap error and regret
 which-llm-today export pick.svg  # save a new chart with attribution
 which-llm-today --json show      # version 2 report from cache
 ```
 
 Use `q`, `c`, `t`, `qc`, `qt`, `ct` or `qct`. In a mixed quality view, `penalty 2` means doubling either cost or duration costs two points. With Quality off, lower wins. Cost + Time minimizes their product.
 
-Run `sync` to check due feeds or `refresh` to request an earlier check. The widgets check automatically. A failed update keeps the last valid snapshot. After 14 days without an Arena release, quality views withhold the pick. Cost and time still work offline.
+Run `sync` to check due feeds or `refresh` to request an earlier check. The widgets check automatically. A failed update keeps the last valid snapshot. After 14 days without an Arena release, quality views withhold the pick. Creative cost and time work offline. The backtest separates historical replay from predictions saved before a later release. It compares four LiveNerf multipliers without tuning them on the test results.
 
-Preferences live in `$XDG_CONFIG_HOME/model-pulse/public.json` and measurements in `$XDG_CACHE_HOME/model-pulse/public-v2.json`, defaulting to `~/.config` and `~/.cache`. To update the standalone CLI after pulling changes, run `uv tool install --reinstall .`. For DMS, rerun `just install-dms`.
+Preferences and recorded picks live under `$XDG_CONFIG_HOME/model-pulse/` in `public.json` and `public-predictions.json`. Measurements live in `$XDG_CACHE_HOME/model-pulse/public-v3.json`. The default roots are `~/.config` and `~/.cache`. To update the standalone CLI after pulling changes, run `uv tool install --reinstall .`. For DMS, rerun `just install-dms`.
 
 ## Contributing
 
@@ -76,4 +89,4 @@ New sources need a published access route, clear reuse terms, an offline fixture
 
 Code © 2026 PSilvestre and contributors, under [Apache 2.0](LICENSE). Keep the [NOTICE](NOTICE) with redistributions. If you share a chart, please keep its project and source credits visible.
 
-[Arena](https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset) and [One-Shot 3D Bench by cfahlgren1](https://huggingface.co/datasets/cfahlgren1/oneshot-3d-bench) provide the [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) data adapted for comparisons. Thanks to [ninjahawk/LiveNerf](https://github.com/ninjahawk/livenerf) and [Tokrate](https://tokrate.dev/) for change and speed data. The optional [MarginLab](https://marginlab.ai/license/) feed is off by default and has separate noncommercial terms.
+[Arena](https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset) and [One-Shot 3D Bench by cfahlgren1](https://huggingface.co/datasets/cfahlgren1/oneshot-3d-bench) provide the [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) data adapted for comparisons. Thanks to [ninjahawk/LiveNerf](https://github.com/ninjahawk/livenerf) and [Tokrate](https://tokrate.dev/) for change and speed data. Optional local task references cite [Vals AI](https://www.vals.ai/benchmarks/terminal-bench-4-1) and [Agent Arena](https://arena.ai/leaderboard/agent). The optional [MarginLab](https://marginlab.ai/license/) feed is off by default and has separate noncommercial terms.

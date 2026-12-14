@@ -24,7 +24,7 @@ def record(folder: Path) -> None:
     view.setInitialProperties(
         {
             "report": build(state, DEFAULT, TODAY),
-            "colors": ["#74e4cf", "#ffb879", "#c5a8ff"],
+            "colors": ["#74e4cf", "#ffb879", "#c5a8ff", "#83c5ff"],
             "width": 492,
             "height": 630,
         }
@@ -33,8 +33,8 @@ def record(folder: Path) -> None:
     panel = view.rootObject()
 
     def action(verb: str, value: str) -> None:
-        assert verb == "view"
-        panel.setProperty("report", build(state, DEFAULT, TODAY, value))
+        args = {verb: value}
+        panel.setProperty("report", build(state, DEFAULT, TODAY, **args))
 
     panel.action.connect(action)
     view.show()
@@ -92,7 +92,7 @@ def record(folder: Path) -> None:
     click(80, 96)
     click(245, 96)
     assert panel.property("mode") == "t"
-    click(245, 14, 8)
+    click(186, 14, 8)
     click(244, 52, 10)
     click(363, 125, 17)
     assert panel.property("feed")["key"] == "tokrate"
@@ -100,6 +100,11 @@ def record(folder: Path) -> None:
     click(80, 96, 6)
     click(411, 96, 6)
     assert panel.property("mode") == "q"
+    click(438, 14, 6)
+    click(245, 54, 12)
+    assert panel.property("report")["workload"] == "general"
+    click(438, 14, 4)
+    click(81, 54, 6)
     move(40, 114)
     view.close()
 

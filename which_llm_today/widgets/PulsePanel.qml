@@ -17,7 +17,8 @@ Column {
     property int selected: 0
     property bool choosing: false
     property bool explaining: false
-    onPageChanged: choosing = false
+    property bool picking: false
+    onPageChanged: { choosing = false; picking = false }
     readonly property var feed: report.sources[selected]
     readonly property var models: report.models
     readonly property bool overview: page === 0
@@ -29,8 +30,8 @@ Column {
     readonly property int leader: models.findIndex(m => m.name === report.lead)
     readonly property bool showDate: comparing && (mode === "c" || mode === "t") && cursor < 0
     readonly property int step: report.penalties.indexOf(report.penalty)
-    readonly property string metric: quality ? "Quality · points" : mode === "c" ? "3D task · USD" :
-        mode === "t" ? "3D task · min" : mode === "ct" ? "Cost × time · USD min" : "Adjusted score · points"
+    readonly property string metric: quality ? "Quality · points" : mode === "c" ? "Cost · USD/task" :
+        mode === "t" ? "Time · min/task" : mode === "ct" ? "Cost × time · USD min" : "Adjusted score · points"
     readonly property var dates: overview ? report.days : feed.days
     readonly property var lines: overview ? models.map(m => m.line) : feed.lines
     readonly property int cursor: plot.cursor
@@ -95,7 +96,7 @@ Column {
                 id: tab
                 required property int index
                 required property string modelData
-                width: panel.width/3
+                width: (panel.width-110)/3
                 height: 32
                 Label {
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -114,6 +115,29 @@ Column {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: panel.page = tab.index
                 }
+            }
+        }
+        Chip {
+            objectName: "workloadMenu"
+            width: 110
+            chosen: panel.picking
+            caption: panel.report.workloads[panel.report.workload] + (panel.picking ? "   ▴" : "   ▾")
+            onClicked: { panel.picking = !panel.picking; panel.choosing = false }
+        }
+    }
+    Row {
+        visible: panel.picking
+        width: parent.width
+        spacing: 6
+        Repeater {
+            model: ["coding","general","creative"]
+            Chip {
+                required property string modelData
+                width: (panel.width-12)/3
+                chosen: panel.report.workload===modelData
+                caption: panel.report.workloads[modelData]
+                enabled: !panel.busy
+                onClicked: { panel.picking = false; panel.action("workload",modelData) }
             }
         }
     }
@@ -158,7 +182,7 @@ Column {
         chosen: panel.choosing
         caption: panel.feed.label + "   ·   " + (panel.feed.enabled ? panel.feed.role : "Disabled") +
             (panel.choosing ? "    ▴" : "    ▾")
-        onClicked: panel.choosing = !panel.choosing
+        onClicked: { panel.choosing = !panel.choosing; panel.picking = false }
     }
     Grid {
         width: parent.width
@@ -218,7 +242,7 @@ Column {
         visible: !panel.managing && !panel.choosing
         Repeater {
             model: panel.comparing ? ["MODEL","QUALITY","COST","TIME",panel.cursor >= 0 ? "CHART" : panel.showDate ? "AS OF" : panel.higher ? "SCORE" : "RESULT"] :
-                panel.overview ? ["MODEL","ARENA /10","LIVE Δ",panel.cursor >= 0 ? "CHART" : "SCORE"] : ["MODEL","LATEST","CHART",panel.feed.key==="tasks"?"MINUTES":"QUALITY Δ"]
+                panel.overview ? ["MODEL","ARENA /10","LIVE Δ",panel.cursor >= 0 ? "CHART" : "SCORE"] : ["MODEL","LATEST","CHART",panel.feed.role==="Workload"?"MINUTES":"QUALITY Δ"]
             Label {
                 required property string modelData
                 required property int index
@@ -255,7 +279,7 @@ Column {
             Label {
                 width: parent.width-(panel.comparing ? 321 : 261)
                 height: 32
-                text: "  "+score.modelData.name
+                text: "  "+score.modelData.name + (panel.overview && panel.higher && score.modelData.coldStart ? "  ·  1 date" : "")
                 font.weight: score.modelData.name===panel.report.lead ? Font.DemiBold : Font.Normal
             }
             Label {
@@ -281,7 +305,7 @@ Column {
                 horizontalAlignment: Text.AlignRight
                 font.weight: Font.DemiBold
                 text: panel.showDate ? (score.modelData.observed?.slice(5) || "—") : panel.comparing ? panel.task(panel.cursor<0 ? score.modelData.value : score.point,panel.mode) : panel.overview ? panel.task(panel.cursor < 0 ? score.modelData.score : score.point,"q") :
-                      panel.feed.key==="tasks" ? panel.task(score.modelData.minutes,"t") : panel.feed.key==="arena" && score.modelData.base != null ? "Base" : score.part == null ? "—" : panel.signed(score.part)
+                      panel.feed.role==="Workload" ? panel.task(panel.feed.minutes[score.index],"t") : panel.feed.key==="arena" && score.modelData.base != null ? "Base" : score.part == null ? "—" : panel.signed(score.part)
                 color: score.modelData.name===panel.report.lead ? panel.seriesColor(score.index) : panel.ink
             }
         }
@@ -310,7 +334,9 @@ Column {
         width: parent.width
         font.pixelSize: 12
         color: panel.subtle
-        text: panel.report.demo ? "Simulated tasks" : "Cost and time · 2 Blender tasks · High effort · " + (panel.report.taskDate || "unavailable")
+        wrapMode: Text.WordWrap
+        elide: Text.ElideNone
+        text: panel.report.demo ? "Simulated tasks" : panel.report.evidence
     }
     Label {
         visible: panel.overview && (panel.explaining || !panel.report.lead)
@@ -319,8 +345,8 @@ Column {
         font.pixelSize: 12
         elide: Text.ElideNone
         text: panel.report.why + (!panel.higher || !panel.report.lead ? "" :
-            "\n" + (panel.report.sensitive ? "Pick changes when weights vary." : "Same pick across tested weights.") +
-            "\nArena Max · published intervals ÷ 10" +
+            (Object.keys(panel.report.sensitivity).length ? "\n" + (panel.report.sensitive ? "Pick changes when weights vary." : "Same pick across tested weights.") : "") +
+            "\nArena · published intervals ÷ 10" +
             panel.models.filter(m => m.interval).map(m => "\n" + m.name + "   " + m.interval[0].toFixed(1) + "–" +
                 m.interval[1].toFixed(1) + "   ·   " + m.sessions + " sessions").join(""))
     }
@@ -332,7 +358,7 @@ Column {
         lineHeight: 1.18
         font.pixelSize: 12
         elide: Text.ElideNone
-        text: panel.feed.credit + "   ·   " + panel.feed.note + (!panel.feed.enabled ? "\nDisabled" : panel.feed.error ? "\nRefresh failed · " + panel.feed.error + " · showing cache" :
+        text: panel.feed.credit + "   ·   " + (panel.feed.key==="arena" ? panel.report.qualityLabel : panel.feed.note) + (!panel.feed.enabled ? "\nDisabled" : panel.feed.error ? "\nRefresh failed · " + panel.feed.error + " · showing cache" :
               !panel.feed.last ? "\nNo observations for these models" : "")
     }
     Row {
@@ -356,8 +382,8 @@ Column {
             width: parent.width - methodButton.width - (panel.higher && panel.comparing ? 86 : 6)
             color: panel.subtle
             font.pixelSize: 12
-            text: panel.quality ? "Arena Max + LiveNerf" :
-                !panel.higher ? "Lower wins  ·  Blender tasks" :
+            text: panel.quality ? panel.report.qualityLabel + (panel.models.some(m => m.corroborated) ? " + LiveNerf" : "") :
+                !panel.higher ? "Lower wins" :
                 "Penalty per doubling   " + panel.report.penalty + " pt"
         }
         Repeater {
@@ -460,6 +486,6 @@ Column {
             color: panel.subtle
             text: "Scroll to browse. Select + to track or × to remove. Each selected objective needs a matching measurement."
         }
-        Chip { caption: "Restore default three"; enabled: !panel.busy; onClicked: panel.action("reset","") }
+        Chip { caption: "Restore defaults"; enabled: !panel.busy; onClicked: panel.action("reset","") }
     }
 }

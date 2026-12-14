@@ -12,7 +12,7 @@ QtObject {
     readonly property int leadIndex: report ? report.models.findIndex(m => m.name === pick) : -1
     readonly property string mode: report?.view ?? "q"
     readonly property string summary: (report?.views[mode] ?? "Quality") + " · " +
-        (pick || "No current pick") + (report?.close ? " · close call" : "")
+        (pick || "No current pick") + (report?.close ? " · close call" : "") + (report ? " · "+report.workloads[report.workload] : "")
     readonly property var online: report?.sources.filter(s => s.enabled && s.checked) ?? []
     readonly property string details: report?.demo ? "SIMULATED DATA · Offline" :
         report?.warnings.length ? report.warnings[0] : failed ? (report ? "Refresh failed · showing cache" : "Could not load the report") :

@@ -49,7 +49,12 @@ def export(report: dict, filename: str) -> None:
     def level(v: float) -> float:
         return round(344 - (v - low) * 238 / (high - low), 2)
 
-    title = "Which LLM Today?   /   " + report["views"][view]
+    title = (
+        "Which LLM Today?   /   "
+        + report["workloads"][report["workload"]]
+        + " · "
+        + report["views"][view]
+    )
     if report["demo"]:
         title += "   ·   SIMULATED DATA"
     text(34, 44, title, 26, "#74e4cf")
@@ -97,42 +102,31 @@ def export(report: dict, filename: str) -> None:
     if report["demo"]:
         text(36, height - 48, "Demonstration only. No published measurements.")
     else:
-        credits = [
-            s["url"]
-            for s in report["sources"]
-            if s["enabled"]
-            and (
-                (s["key"] in ("arena", "live") and "q" in view)
-                or (s["key"] == "tasks" and view != "q")
-            )
-        ]
-        parts.append("<metadata>" + escape(" ".join(credits)) + "</metadata>")
-        if "q" in view:
-            live = (
-                " and ninjahawk/livenerf (MIT)"
-                if any("livenerf" in url for url in credits)
-                else ""
-            )
-            text(
-                36,
-                height - 59,
-                f"Adapted from lmarena-ai/leaderboard-dataset (Arena, Max){live}.",
-            )
-        if view != "q":
-            penalty = (
-                f" · penalty {report['penalty']:g} pt/doubling" if "q" in view else ""
-            )
-            text(
-                36,
-                height - 37,
-                f"cfahlgren1/oneshot-3d-bench · two Blender tasks, High · {report['taskDate']}{penalty}",
-            )
+        credits = [s for s in report["sources"] if s["key"] in report["contributors"]]
+        parts.append(
+            "<metadata>" + escape(" ".join(s["url"] for s in credits)) + "</metadata>"
+        )
+        text(36, height - 59, report["evidence"], 14)
+        penalty = (
+            f" · {report['penalty']:g} pt/doubling"
+            if "q" in view and view != "q"
+            else ""
+        )
         text(
             36,
-            height - 15,
-            "Hugging Face datasets · CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/",
-            13,
+            height - 37,
+            "Adapted from "
+            + " · ".join(dict.fromkeys(s["credit"] for s in credits))
+            + penalty,
+            14,
         )
+        if any("CC BY" in s["credit"] for s in credits):
+            text(
+                36,
+                height - 15,
+                "CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/",
+                13,
+            )
     parts.append("</g></svg>")
     with path.open("x", encoding="utf-8") as out:
         out.write("\n".join(parts))

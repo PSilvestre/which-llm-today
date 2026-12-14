@@ -19,7 +19,9 @@ COMMANDS = {
     "models": "List the watchlist and available model names",
     "add": "Track an exact MODEL name",
     "remove": "Stop tracking MODEL",
-    "reset": "Restore the initial three models",
+    "reset": "Restore the default models",
+    "workload": "Select coding (default), general or creative",
+    "predictions": "List locally recorded picks for this workload and watchlist",
     "view": "Select a VIEW for the terminal and both widgets",
     "penalty": "Set POINTS deducted for each doubling of cost or time",
     "enable": "Enable SOURCE locally (MarginLab is for noncommercial use)",
@@ -58,29 +60,87 @@ def render(report: dict, command: str, value: str | None) -> str:
     label = report["views"][view]
     if command == "models":
         return "\n".join(("* " if n in names else "  ") + n for n in report["catalog"])
+    if command == "predictions":
+        return (
+            table(
+                [["Captured", "As of", "View", "Penalty", "Pick", "Evidence"]]
+                + [
+                    [
+                        r["recorded"],
+                        r["asOf"],
+                        r["view"],
+                        str(r["penalty"]),
+                        r["lead"] or "No pick",
+                        r["evidence"],
+                    ]
+                    for r in report["predictions"]
+                ]
+            )
+            if report["predictions"]
+            else "No recorded predictions for this workload and watchlist."
+        )
     if command == "backtest":
         b = report["backtest"]
-        return (
-            f"Next Arena release · {b['comparisons']} comparisons · {b['hits']} correct · "
-            f"baseline {b['baselineHits']} · {b['changes']} changed picks\n"
-            + table(
-                [["Pick date", "Test date", "Pick", "Next leader", "Models"]]
+        blocks = [
+            report["qualityLabel"]
+            + f" · next-release quality · live multiplier {b['activeWeight']:.2f}"
+        ]
+        for label, section in (
+            ("Historical replay", b),
+            ("Recorded before the next release", b["prospective"]),
+        ):
+            blocks.append(
+                f"{label} · {section['comparisons']} comparisons · {section['changes']} changed picks"
+            )
+            if section["comparisons"]:
+                blocks.append(
+                    table(
+                        [["Live multiplier", "Hits", "Gap MAE", "Mean regret"]]
+                        + [
+                            [
+                                w,
+                                str(v["hits"]),
+                                f"{v['gapMAE']:.4f}",
+                                f"{v['regret']:.4f}",
+                            ]
+                            for w, v in section["weights"].items()
+                        ]
+                    )
+                )
+        blocks.append(
+            table(
+                [["Pick date", "Test date", "Pick", "Next leader", "Gap MAE", "Regret"]]
                 + [
                     [
                         t["day"],
                         t["target"],
                         t["pick"],
                         t["actual"],
-                        str(len(t["candidates"])),
+                        number(t["gapMAE"]),
+                        number(t["regret"]),
                     ]
                     for t in b["trials"]
                 ]
             )
-            + "\nOnly models present on the pick date count. Releases may share sessions."
         )
+        blocks.append(
+            "Eligible comparisons · "
+            + ", ".join(f"{n} {v}" for n, v in b["coverage"].items())
+        )
+        blocks.append(
+            "0.00 is Arena alone. Errors use ranking points. Releases may share sessions."
+        )
+        return "\n".join(blocks)
     if command == "why":
         rows = [
-            ["Model", "Arena interval ÷ 10", "Sessions", "LiveNerf Δ", "3D edition"]
+            [
+                "Model",
+                "Arena interval ÷ 10",
+                "Sessions",
+                "LiveNerf Δ",
+                "Task date",
+                "Releases",
+            ]
         ]
         for m in models:
             interval = m["interval"]
@@ -91,10 +151,13 @@ def render(report: dict, command: str, value: str | None) -> str:
                     str(m["sessions"] or "—"),
                     number(m["parts"].get("live")),
                     m["taskDate"] or "—",
+                    str(m["releases"]),
                 ]
             )
         return (
-            report["why"]
+            report["evidence"]
+            + "\n"
+            + report["why"]
             + "\n"
             + report["confidence"]
             + "\n"
@@ -105,8 +168,8 @@ def render(report: dict, command: str, value: str | None) -> str:
     if command == "sources":
         rows = [["Source", "Role", "Model", "Date", "Age", "Reading", "Setup"]]
         for f in report["sources"]:
-            for name, d, age, v, config in zip(
-                names, f["dates"], f["ages"], f["values"], f["configs"]
+            for name, d, age, v, config, minutes in zip(
+                names, f["dates"], f["ages"], f["values"], f["configs"], f["minutes"]
             ):
                 status = "disabled" if not f["enabled"] else f["error"] or ""
                 rows.append(
@@ -116,8 +179,13 @@ def render(report: dict, command: str, value: str | None) -> str:
                         name,
                         d or "—",
                         str(age) + "d" if age is not None else "—",
-                        number(v, " " + f["unit"]),
-                        status or config[:32] or "—",
+                        number(v, " " + f["unit"])
+                        + (
+                            " · " + number(minutes, " min")
+                            if minutes is not None
+                            else ""
+                        ),
+                        status or config or "—",
                     ]
                 )
         return table(rows)
@@ -136,17 +204,28 @@ def render(report: dict, command: str, value: str | None) -> str:
             rows.append([day, *map(number, points)])
         return label + "\n" + table(rows)
     pick = report["lead"] or "No current pick"
-    title = f"{label} · {pick}" + (" ≈ close call" if report["close"] else "")
-    rows = [["Model", "Quality", "USD/3D", "Min/3D", "LiveNerf Δ", "Result"]]
+    title = (
+        report["workloads"][report["workload"]]
+        + f" · {label} · {pick}"
+        + (" ≈ close call" if report["close"] else "")
+    )
+    columns = []
+    if "q" in view:
+        columns.append(("Arena ÷ 10", "base"))
+        if report["workload"] == "coding":
+            columns.append(("LiveNerf Δ", "live"))
+    if "c" in view:
+        columns.append(("USD/task", "cost"))
+    if "t" in view:
+        columns.append(("Min/task", "minutes"))
+    rows = [["Model", *(title for title, _ in columns), "Result"]]
     unit = {"c": "$", "t": " min", "ct": " USD·min"}.get(view, "")
     for m in models:
+        values = {**m, **m["parts"]}
         rows.append(
             [
                 m["name"],
-                number(m["score"]),
-                number(m["cost"]),
-                number(m["minutes"]),
-                number(m["parts"].get("live")),
+                *(number(values.get(k)) for _, k in columns),
                 number(m["value"], unit),
             ]
         )
@@ -166,6 +245,8 @@ def render(report: dict, command: str, value: str | None) -> str:
         + table(rows)
         + "\n"
         + report["why"]
+        + "\n"
+        + report["evidence"]
         + note
     )
 
@@ -238,18 +319,22 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print("SIMULATED DATA")
             print(render(report, command, value))
             if not report["demo"] and command != "models":
-                if command in ("history", "sources", "why"):
+                if command in ("history", "sources", "why", "predictions"):
                     for source in report["sources"]:
                         if source["enabled"] and (not value or source["key"] == value):
                             print(source["credit"], source["url"])
                 else:
-                    print(
-                        "Arena Max ÷ 10 · ninjahawk/LiveNerf · cfahlgren1/One-Shot 3D High "
-                        f"({report['taskDate'] or 'unavailable'})"
+                    keys = report["contributors"]
+                    if command == "backtest":
+                        keys = ["arena", "live"]
+                    credits = list(
+                        dict.fromkeys(
+                            s["credit"]
+                            for s in report["sources"]
+                            if s["enabled"] and s["key"] in keys
+                        )
                     )
-                    print(
-                        "Arena & One-Shot 3D · CC BY 4.0 · links in ‘which-llm-today sources’"
-                    )
+                    print(" · ".join(credits) + " · links in ‘which-llm-today sources’")
             for warning in report["warnings"]:
                 print(warning, file=sys.stderr)
     except ValueError as exc:

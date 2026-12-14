@@ -17,6 +17,7 @@ ARENA = "https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset"
 LIVE = "https://github.com/ninjahawk/livenerf"
 RAW = "https://raw.githubusercontent.com/ninjahawk/livenerf/main/results/"
 TASK = "https://huggingface.co/datasets/cfahlgren1/oneshot-3d-bench/tree/6ed20f3b4b569dfb4c8ff760eed72a8c8479c64c"
+TERMINAL = "https://www.vals.ai/benchmarks/terminal-bench-4-1"
 EDITION = "2026-12-11"
 
 
@@ -60,6 +61,16 @@ class Source:
                 raise ValueError("Invalid measurement")
             return n
 
+        if self.role == "Quality" and "value" not in point:
+            if not point or not point.keys() <= {"code", "overall"}:
+                raise ValueError("Invalid Arena category")
+            for measurement in point.values():
+                if "value" not in measurement:
+                    raise ValueError("Missing quality")
+                self.check(name, day, measurement, today)
+            return
+        if self.role in ("Cost", "Duration") and number("value") <= 0:
+            raise ValueError("Invalid task data")
         if not 0 <= number("value") <= self.maximum or not valid_name(point["config"]):
             raise ValueError("Invalid scale or configuration")
         if self.role == "Quality" and (
@@ -84,7 +95,7 @@ class Source:
         return data
 
 
-def arena(payload: bytes) -> Iterable[Row]:
+def _parquet(payload: bytes, query: str) -> list[tuple]:
     import duckdb
 
     try:
@@ -94,28 +105,92 @@ def arena(payload: bytes) -> Iterable[Row]:
         ):
             f.write(payload)
             f.flush()
-            rows = db.execute(
-                """
-                SELECT model_name, leaderboard_publish_date, index_score,
-                       index_score_ci_lower, index_score_ci_upper, session_count
-                FROM read_parquet(?)
-                WHERE category='overall' AND ends_with(model_name, ' (Max)')
-                AND index_score IS NOT NULL
-            """,
-                [f.name],
-            ).fetchall()
+            return db.execute(query, [f.name]).fetchall()
     except duckdb.Error as exc:
         raise ValueError("Unreadable Arena snapshot") from exc
-    for name, day, value, low, high, n in rows:
+
+
+def _arena_model(label: str) -> tuple[str, str] | None:
+    model, _, suffix = label.rpartition(" (")
+    effort = "xHigh" if model == "Gemini 4 Neon" else "Max"
+    return (model, effort) if suffix == effort + ")" else None
+
+
+def arena(payload: bytes) -> Iterable[Row]:
+    rows = _parquet(
+        payload,
+        """
+        SELECT model_name, leaderboard_publish_date, category, index_score,
+               index_score_ci_lower, index_score_ci_upper, session_count
+        FROM read_parquet(?)
+        WHERE category IN ('overall','code')
+        AND index_score IS NOT NULL
+    """,
+    )
+    grouped: dict[tuple[str, str], dict] = {}
+    for label, day, category, value, low, high, n in rows:
+        if not (selected := _arena_model(label)):
+            continue
+        name, effort = selected
+        entry = grouped.setdefault((name, str(day)), {})
+        if category in entry:
+            raise ValueError("Duplicate Arena category")
+        entry[category] = {
+            "value": float(value),
+            "low": float(low),
+            "high": float(high),
+            "sessions": n,
+            "config": f"Arena · {category} · {effort}",
+        }
+    for (name, day), categories in grouped.items():
+        yield name, day, categories
+
+
+def arena_cost(payload: bytes) -> Iterable[Row]:
+    rows = _parquet(
+        payload,
+        """
+        SELECT model_name, leaderboard_publish_date, cost_per_task_p50
+        FROM read_parquet(?)
+        WHERE category='overall'
+        AND cost_per_task_p50 IS NOT NULL
+    """,
+    )
+    for label, day, cost in rows:
+        if not (selected := _arena_model(label)):
+            continue
+        name, effort = selected
         yield (
-            name.removesuffix(" (Max)"),
-            day,
+            name,
+            str(day),
             {
-                "value": float(value),
-                "low": float(low),
-                "high": float(high),
-                "sessions": n,
-                "config": "Arena · Max",
+                "value": float(cost),
+                "config": f"Arena · overall · {effort} · P50",
+            },
+        )
+
+
+def terminal(payload: bytes) -> Iterable[Row]:
+    for row in csv.DictReader(io.StringIO(payload.decode("utf-8-sig"))):
+        yield (
+            row["model"],
+            row["date"],
+            {
+                "value": float(row["usd"]),
+                "minutes": float(row["seconds"]) / 60,
+                "config": "Terminal-Bench 4.1 · Mini-SWE-agent · effort unverified",
+            },
+        )
+
+
+def duration(payload: bytes) -> Iterable[Row]:
+    for row in csv.DictReader(io.StringIO(payload.decode("utf-8-sig"))):
+        yield (
+            row["model"],
+            row["date"],
+            {
+                "value": float(row["minutes"]),
+                "config": "Arena · overall · Max · P50",
             },
         )
 
@@ -227,7 +302,7 @@ SOURCES = {
         "Arena · CC BY 4.0",
         "index",
         "Quality",
-        "Overall index at Max effort. Intervals and sessions come from Arena. Each release counts once.",
+        "Max effort except Gemini 4 Neon at xHigh. Intervals and sessions come from Arena. Each release counts once.",
         (ARENA + "/resolve/main/agent_capability/full-00000-of-00001.parquet",),
         arena,
         maximum=5000,
@@ -263,6 +338,39 @@ SOURCES = {
         "Contributor medians in Codex and Claude Code, mixed effort. Includes first-token wait, excludes tools. No ranking impact.",
         ("https://tokrate.dev/api/public/v1/board?window=30d",),
         tokrate,
+        maximum=10000,
+    ),
+    "cost": Source(
+        "Arena cost",
+        ARENA,
+        "Arena · CC BY 4.0",
+        "USD",
+        "Cost",
+        "Median cost per task across all workloads. Neon uses xHigh, others Max. No quality vote.",
+        (ARENA + "/resolve/main/agent/full-00000-of-00001.parquet",),
+        arena_cost,
+        maximum=10000,
+    ),
+    "terminal": Source(
+        "Terminal-Bench",
+        TERMINAL,
+        "Vals AI · Terminal-Bench 4.1",
+        "USD",
+        "Workload",
+        "Local reference · 66 tasks × 3 attempts. Mini-SWE-agent, effort unverified. Select Time in Coding for durations.",
+        (),
+        terminal,
+        maximum=10000,
+    ),
+    "duration": Source(
+        "Arena time",
+        "https://arena.ai/leaderboard/agent",
+        "Arena · Agent leaderboard",
+        "min",
+        "Duration",
+        "Local reference · median minutes per task at Max. Missing duration stays unavailable.",
+        (),
+        duration,
         maximum=10000,
     ),
     "margin": Source(

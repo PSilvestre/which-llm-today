@@ -40,10 +40,16 @@ def smoke(tmp: Path) -> None:
     env["PATH"] = str(cli.parent) + os.pathsep + env["PATH"]
     run("uv", "tool", "install", ROOT)
     assert json.loads(run(cli, "--demo", "--json", "show"))["demo"]
+    run(cli, "workload", "creative")
     run(cli, "view", "ct")
     run("uv", "tool", "install", "--reinstall", wheel)
     report = json.loads(run(cli, "--json", "show"))
-    assert report["version"] == 2 and report["view"] == "ct" and report["ranked"] == 3
+    assert (
+        report["version"] == 2
+        and report["view"] == "ct"
+        and report["workload"] == "creative"
+        and report["ranked"] == 3
+    )
     run(cli, "export", "chart.svg")
     assert "cfahlgren1" in (tmp / "chart.svg").read_text()
     for target, destination in [

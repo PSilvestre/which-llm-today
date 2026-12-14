@@ -19,7 +19,7 @@ from which_llm_today.sources import SOURCES, workload
 
 END = date(2026, 12, 14)
 DAYS = calendar(END, 30)
-A, B, C = DEFAULT
+A, B, C, NEON = DEFAULT
 
 
 def index(score: float) -> dict:
@@ -55,15 +55,29 @@ class Ranking(unittest.TestCase):
     def test_seven_picks_match_plotted_values(self) -> None:
         state = sample()
         for view in VIEWS:
-            r = build(state, DEFAULT, END, view)
+            r = build(state, DEFAULT, END, view, workload="creative")
             self.assertEqual(r["ranked"], 3)
             for m in r["models"]:
-                self.assertEqual(m["value"], m["line"][r["days"].index(m["observed"])])
-        self.assertEqual(build(state, DEFAULT, END, "c")["lead"], B)
-        self.assertEqual(build(state, DEFAULT, END, "t")["lead"], A)
-        self.assertEqual(build(state, DEFAULT, END, "ct")["lead"], B)
-        self.assertEqual(build(state, DEFAULT, END, "qc")["lead"], B)
-        self.assertEqual(build(state, DEFAULT, END, "qc", 0.125)["lead"], A)
+                if m["name"] == NEON:
+                    self.assertIsNone(m["value"])
+                    self.assertEqual(m["line"], [None] * len(r["days"]))
+                else:
+                    self.assertEqual(
+                        m["value"], m["line"][r["days"].index(m["observed"])]
+                    )
+        self.assertEqual(
+            build(state, DEFAULT, END, "c", workload="creative")["lead"], B
+        )
+        self.assertEqual(
+            build(state, DEFAULT, END, "t", workload="creative")["lead"], A
+        )
+        self.assertEqual(
+            build(state, DEFAULT, END, "ct", workload="creative")["lead"], B
+        )
+        self.assertEqual(
+            build(state, DEFAULT, END, "qc", workload="creative")["lead"], B
+        )
+        self.assertEqual(build(state, DEFAULT, END, "qc", 0.125, "creative")["lead"], A)
 
     def test_never_mix_different_quality_releases(self) -> None:
         s = sample()
@@ -78,6 +92,7 @@ class Ranking(unittest.TestCase):
         for h in s["data"]["arena"].values():
             del h[DAYS[-1]]
         s["data"]["live"] = {A: live(10)}
+        s["data"]["cost"] = {A: {DAYS[-2]: {"value": 10}}}
         before = build(s, DEFAULT, END, "qc")
         s["data"]["live"][A][DAYS[-1]]["value"] = 0
         self.assertEqual(before["models"], build(s, DEFAULT, END, "qc")["models"])
@@ -88,7 +103,8 @@ class Ranking(unittest.TestCase):
         s = {"data": {"tasks": workload()}}
         for view in VIEWS:
             self.assertEqual(
-                build(s, DEFAULT, END, view)["ranked"], 0 if "q" in view else 3
+                build(s, DEFAULT, END, view, workload="creative")["ranked"],
+                0 if "q" in view else 3,
             )
         self.assertEqual(build({"data": {}}, DEFAULT, END)["lead"], "")
 
@@ -97,7 +113,7 @@ class Ranking(unittest.TestCase):
         for h in s["data"]["arena"].values():
             h[DAYS[-7]] = index(1500)
         s["data"]["tasks"][A]["2026-12-11"]["value"] = 0
-        r = build(s, DEFAULT, END, "qc")
+        r = build(s, DEFAULT, END, "qc", workload="creative")
         self.assertEqual(r["ranked"], 2)
         self.assertIsNone(r["models"][1]["line"][-7])
 
@@ -131,6 +147,61 @@ class Ranking(unittest.TestCase):
             s["data"][key] = {A: live(-45)}
         self.assertEqual(before, build(s, DEFAULT, END)["models"])
 
+    def test_daily_cost_is_exact_and_task_pairs_stay_together(self) -> None:
+        s = sample()
+        s["data"]["cost"] = {
+            n: {DAYS[-1]: {"value": c}} for n, c in zip(DEFAULT, [8, 5, 2])
+        }
+        s["data"]["terminal"] = {
+            n: {DAYS[-1]: {"value": c, "minutes": m}}
+            for n, c, m in zip(DEFAULT, [1, 6, 3], [2, 5, 7])
+        }
+        for view in ("c", "qc"):
+            r = build(s, DEFAULT, END, view)
+            self.assertEqual(r["taskSource"], "cost")
+            self.assertEqual(r["models"][0]["cost"], 8)
+            self.assertIsNone(r["models"][0]["line"][-2])
+        for view in ("ct", "qct", "qt", "t"):
+            r = build(s, DEFAULT, END, view)
+            self.assertEqual(r["taskSource"], "terminal")
+            self.assertEqual(r["models"][0]["cost"], 1)
+            self.assertEqual(r["models"][0]["minutes"], 2)
+            self.assertIsNone(r["models"][0]["line"][-2])
+        s["data"]["duration"] = {A: {DAYS[-1]: {"value": 5}}}
+        r = build(s, DEFAULT, END, "ct", workload="general")
+        self.assertEqual(r["ranked"], 1)
+        self.assertEqual(r["models"][0]["value"], 40)
+        self.assertIsNone(r["models"][1]["minutes"])
+        del s["data"]["cost"]
+        self.assertEqual(build(s, DEFAULT, END, "c")["taskSource"], "terminal")
+
+    def test_workload_specific_adjustment_and_cold_start(self) -> None:
+        s = sample()
+        s["data"]["live"] = {A: live(-10)}
+        del s["data"]["arena"][C][DAYS[-2]]
+        s["data"]["arena"]["GPT-6.2 Astra"] = {DAYS[-2]: index(1500)}
+        r = build(s, DEFAULT, END)
+        self.assertEqual(r["coldStarts"], [C])
+        self.assertEqual(r["lead"], B)
+        self.assertIsNone(r["models"][2]["line"][-2])
+        self.assertIn("No trend", r["why"])
+        self.assertEqual(build(s, DEFAULT, END, workload="general")["lead"], A)
+        self.assertEqual(build(s, DEFAULT, END, workload="creative")["lead"], A)
+
+    def test_gap_error_regret_and_baseline(self) -> None:
+        s = sample()
+        s["data"]["arena"][A][DAYS[-1]] = index(1390)
+        s["data"]["live"] = {A: live(-15)}
+        b = backtest(s["data"], [A, B], DAYS[-1])
+        self.assertEqual(b["comparisons"], 1)
+        self.assertEqual(b["weights"]["0.00"], {"hits": 0, "gapMAE": 3, "regret": 2})
+        self.assertEqual(b["hits"], 1)
+        self.assertEqual(b["regret"], 0)
+        self.assertAlmostEqual(b["gapMAE"], 0.6)
+        self.assertEqual(b["changes"], 1)
+        self.assertEqual(b["prospective"]["comparisons"], 0)
+        self.assertIsNone(b["prospective"]["gapMAE"])
+
     def test_walk_forward_excludes_future_candidates(self) -> None:
         s = sample()
         del s["data"]["arena"][C][DAYS[-2]]
@@ -149,6 +220,9 @@ class Feeds(unittest.TestCase):
             db.execute(
                 """copy (select * from (values
             ('M (Max)','2026-12-13',1450,1420,1480,500,'overall'),
+            ('M (Max)','2026-12-13',1340,1320,1380,240,'code'),
+            ('Gemini 4 Neon (xHigh)','2026-12-13',1318,1290,1340,500,'code'),
+            ('Gemini 4 Neon (High)','2026-12-13',1100,1000,1200,500,'code'),
             ('M (High)','2026-12-13',1234,1120,1510,200,'overall'),
             ('M (Max)','2026-12-13',1444,1120,1510,200,'work'))
             t(model_name,leaderboard_publish_date,index_score,index_score_ci_lower,index_score_ci_upper,session_count,category))
@@ -156,11 +230,34 @@ class Feeds(unittest.TestCase):
                 [str(path)],
             )
             rows = SOURCES["arena"].read(path.read_bytes(), DAYS[-1])
-            self.assertEqual(list(rows), ["M"])
-            self.assertEqual(rows["M"][DAYS[-2]]["sessions"], 500)
-            self.assertEqual(rows["M"][DAYS[-2]]["low"], 1420)
+            self.assertEqual(set(rows), {"M", NEON})
+            self.assertEqual(rows[NEON][DAYS[-2]]["code"]["value"], 1318)
+            self.assertEqual(rows["M"][DAYS[-2]]["code"]["value"], 1340)
+            self.assertEqual(rows["M"][DAYS[-2]]["overall"]["sessions"], 500)
+            self.assertEqual(rows["M"][DAYS[-2]]["overall"]["low"], 1420)
         with self.assertRaises(ValueError):
             SOURCES["arena"].read(b"broken", DAYS[-1])
+
+    def test_arena_cost_filters_missing_effort_and_other_categories(self) -> None:
+        with TemporaryDirectory() as folder, duckdb.connect() as db:
+            path = Path(folder) / "cost.parquet"
+            db.execute(
+                """copy (select * from (values
+                ('Example (Max)','2026-12-12',3.6,'overall'),
+                ('Example (Max)','2026-12-13',NULL,'overall'),
+                ('Example (Max)','2026-12-12',1.1,'code'),
+                ('Gemini 4 Neon (xHigh)','2026-12-12',2.56,'overall'),
+                ('Gemini 4 Neon (High)','2026-12-12',1.23,'overall'),
+                ('Example (High)','2026-12-12',0.4,'overall'))
+                t(model_name,leaderboard_publish_date,cost_per_task_p50,category))
+                to ? (format parquet)""",
+                [str(path)],
+            )
+            rows = SOURCES["cost"].read(path.read_bytes(), DAYS[-1])
+            self.assertEqual(set(rows), {"Example", NEON})
+            self.assertEqual(rows[NEON]["2026-12-12"]["value"], 2.56)
+            self.assertEqual(list(rows["Example"]), ["2026-12-12"])
+            self.assertEqual(rows["Example"]["2026-12-12"]["value"], 3.6)
 
     def test_live_control_and_bad_harness_excluded(self) -> None:
         payload = b"""date_utc,model,arm,family,scored,score,cli_version,harness_sha
@@ -234,10 +331,92 @@ class Storage(unittest.TestCase):
                 app,
                 CACHE=root,
                 CONFIG=root,
-                STATE=root / "public-v2.json",
+                STATE=root / "public-v3.json",
                 PREFS=root / "public.json",
             )
         )
+
+    def test_local_references_and_settings(self) -> None:
+        (app.CONFIG / "public-terminal.csv").write_text(
+            f"model,date,usd,seconds\n{A},2026-11-01,3,90\n"
+        )
+        (app.CONFIG / "public-duration.csv").write_text(
+            f"model,date,minutes\n{B},2026-11-01,4\n"
+        )
+        self.enterContext(
+            patch("which_llm_today.app.datetime")
+        ).now.return_value.date.return_value = END
+        r = app.execute("view", "t")
+        self.assertEqual(r["workload"], "coding")
+        self.assertEqual(r["models"][0]["minutes"], 1.5)
+        self.assertEqual(app.execute("disable", "terminal")["lead"], B)
+        app.execute("enable", "terminal")
+        self.assertEqual(app.execute("workload", "general")["lead"], B)
+        self.assertEqual(app.execute("show")["workload"], "general")
+        self.assertEqual(app.execute("workload", "creative")["ranked"], 3)
+        with self.assertRaises(ValueError):
+            app.execute("workload", "unknown")
+
+    def test_published_categories_and_frozen_forecasts(self) -> None:
+        clock = self.enterContext(patch("which_llm_today.app.datetime"))
+        clock.now.return_value.date.return_value = END - timedelta(days=1)
+        for k in SOURCES:
+            if k != "arena":
+                app.execute("disable", k)
+        data = {
+            A: {DAYS[-2]: {"overall": index(1350), "code": index(1420)}},
+            B: {DAYS[-2]: {"overall": index(1400), "code": index(1410)}},
+        }
+
+        def write() -> None:
+            item = {
+                "checked": 1,
+                "failures": 0,
+                "retry": 0,
+                "error": "",
+                "etag": "",
+                "modified": "",
+                "data": data,
+            }
+            app.STATE.write_text(
+                json.dumps(
+                    {
+                        "version": app.VERSION,
+                        "entries": {SOURCES["arena"].endpoints[0]: item},
+                    }
+                )
+            )
+
+        write()
+        self.assertEqual(app.execute("workload", "general")["lead"], B)
+        self.assertEqual(app.execute("workload", "coding")["lead"], A)
+        app.execute("view", "q")
+        self.assertEqual(len(app.execute("predictions")["predictions"]), 1)
+        clock.now.return_value.date.return_value = END
+        data[A][DAYS[-2]]["code"] = index(1300)
+        data[A][DAYS[-1]] = {"code": index(1390)}
+        data[B][DAYS[-1]] = {"code": index(1410)}
+        write()
+        app.execute("view", "q")
+        b = app.execute("backtest")["backtest"]
+        self.assertEqual(b["hits"], 1)
+        self.assertEqual(b["prospective"]["hits"], 0)
+        self.assertEqual(b["prospective"]["regret"], 2)
+        self.assertEqual(b["prospective"]["gapMAE"], 3)
+        self.assertEqual(app.execute("predictions")["predictions"][0]["lead"], A)
+        self.assertFalse(
+            app.execute("workload", "general")["models"][0]["config"].endswith(
+                "code · Max"
+            )
+        )
+
+    def test_invalid_prediction_log_is_preserved(self) -> None:
+        path = app.CONFIG / "public-predictions.json"
+        original = '{"entries":[{}]}'
+        path.write_text(original)
+        self.assertTrue(app.execute("view", "c")["warnings"])
+        self.assertEqual(app.execute("predictions")["predictions"], [])
+        self.assertEqual(path.read_text(), original)
 
     def test_invalid_config_cache_and_recovery(self) -> None:
         for payload in (

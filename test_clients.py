@@ -102,6 +102,19 @@ class Clients(unittest.TestCase):
                     tray.view, Qt.LeftButton, Qt.NoModifier, QPoint(x, 148)
                 )
                 wait_for_report(mode)
+            for x, workload in [(255, "general"), (425, "creative"), (96, "coding")]:
+                QTest.mouseClick(
+                    tray.view, Qt.LeftButton, Qt.NoModifier, QPoint(453, 66)
+                )
+                QTest.qWait(70)
+                QTest.mouseClick(
+                    tray.view, Qt.LeftButton, Qt.NoModifier, QPoint(x, 107)
+                )
+                QTest.qWait(65)
+                wait_for_report("t")
+                self.assertEqual(
+                    json.loads(self.cli("show", "--json"))["workload"], workload
+                )
             self.cli("view", "q")
             tray.root.reopened.emit()
             wait_for_report("q")
