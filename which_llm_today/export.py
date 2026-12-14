@@ -58,7 +58,7 @@ def export(report: dict, filename: str) -> None:
     if report["demo"]:
         title += "   ·   SIMULATED DATA"
     text(34, 44, title, 26, "#74e4cf")
-    unit = {"c": "USD", "t": "minutes", "ct": "USD × minutes"}.get(view, "points")
+    unit = report["unit"]
     text(
         34,
         77,

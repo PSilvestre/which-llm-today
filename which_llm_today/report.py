@@ -3,9 +3,9 @@
 import itertools
 from datetime import date, timedelta
 from math import log2
-from statistics import mean
+from statistics import geometric_mean, mean
 
-from .sources import SOURCES
+from .sources import SOURCES, STUDIES
 
 DEFAULT = ["Claude Fable 5.2", "Claude Opus 5.5", "GPT-6.3 Astra", "Gemini 4 Neon"]
 VIEWS = {
@@ -17,7 +17,14 @@ VIEWS = {
     "ct": "Cost + time",
     "qct": "All three",
 }
-WORKLOADS = {"coding": "Coding", "general": "General", "creative": "Creative"}
+WORKLOADS = {
+    "coding": "Coding",
+    "general": "General",
+    "creative": "Creative",
+    "terminal": "Terminal",
+    "web": "Web apps",
+    "migration": "Migration",
+}
 PENALTIES = [0.125, 0.25, 0.5, 1, 2, 4, 8]
 WINDOW = 30
 MAX_AGE = 14
@@ -52,7 +59,7 @@ def evaluate(
     view: str, penalty: float, score: float | None, task: dict
 ) -> float | None:
     cost = task.get("value") if "c" in view else 1
-    minutes = task.get("minutes") if "t" in view else 1
+    minutes = task.get("relative", task.get("minutes")) if "t" in view else 1
     if not cost or not minutes or min(cost, minutes) <= 0:
         return None
     if "q" not in view:
@@ -62,7 +69,7 @@ def evaluate(
     if "c" in view:
         score -= penalty * log2(cost / 10)
     if "t" in view:
-        score -= penalty * log2(minutes / 20)
+        score -= penalty * log2(minutes / (1 if "relative" in task else 20))
     return round(score, 2)
 
 
@@ -70,40 +77,84 @@ def _latest(history: dict, end: str) -> str:
     return max((d for d in history if d <= end), default="")
 
 
+def _relative_times(data: dict) -> dict:
+    """Equal weights in log space, with a fixed reference independent of the watchlist."""
+    dates = sorted(
+        {d for key in STUDIES for h in data.get(key, {}).values() for d in h}
+    )
+    reference = ("Claude Fable 5.2", "Claude Opus 5.5", "GPT-6.3 Astra")
+    history: dict = {}
+    for day in dates:
+        factors = []
+        for key in STUDIES:
+            rows = data.get(key, {})
+            edition = max((_latest(h, day) for h in rows.values()), default="")
+            times = {n: h[edition]["value"] for n, h in rows.items() if edition in h}
+            if not all(n in times for n in reference):
+                if history:
+                    raise ValueError("Incomplete timing reference cohort")
+                break
+            center = geometric_mean(times[n] for n in reference)
+            factors.append({n: v / center for n, v in times.items()})
+        else:
+            for name in set.intersection(*(set(group) for group in factors)):
+                history.setdefault(name, {})[day] = {
+                    "value": geometric_mean(group[name] for group in factors)
+                }
+    return history
+
+
 def _comparison(data: dict, workload: str, view: str) -> tuple[str, str]:
+    if workload in STUDIES:
+        return workload, STUDIES[workload][0]
     if workload == "creative":
         return "tasks", "Blender · 2 tasks · High"
-    if (
-        workload == "coding"
-        and data.get("terminal")
-        and ("t" in view or ("c" in view and not data.get("cost")))
-    ):
-        return "terminal", "Terminal-Bench 4.1 · effort unverified"
     if "t" in view:
+        if workload == "coding":
+            if data.get("local"):
+                return "local", "Local Terminal-Bench"
+            if "terminal" in data or not data.get("duration"):
+                return "combined", "Relative time · 3 studies"
         return "duration", "Arena overall · Max · median"
     return "cost", "Arena overall · Max · median"
 
 
 def _task(data: dict, source: str, name: str, day: str) -> tuple[str, dict]:
-    history = data.get(source, {}).get(name, {})
-    if source in ("tasks", "terminal"):
-        # A dated study is a fixed reference from publication onwards. A new
-        # edition replaces the whole cohort, even if it drops a model.
-        d = max((_latest(h, day) for h in data.get(source, {}).values()), default="")
-        return (d, history[d]) if d in history else ("", {})
-    if source == "duration":
-        point = history.get(day, {})
+    series = data.get(source, {})
+    history = series.get(name, {})
+    if source in ("tasks", "combined", "local"):
+        # Fixed editions replace the whole cohort, including omitted models.
+        d = max((_latest(h, day) for h in series.values()), default="")
+    else:
+        d = day
+    point = history.get(d, {})
+    date_used = d if point else ""
+    if source in STUDIES:
+        return date_used, {"value": point.get("usd"), "minutes": point.get("value")}
+    if source in ("combined", "local", "duration"):
+        # Time never substitutes its own price for the dated Arena median.
         cost = data.get("cost", {}).get(name, {}).get(day, {})
-        return (
-            day if point else "",
-            {"minutes": point.get("value"), "value": cost.get("value")},
-        )
-    return (day, history[day]) if day in history else ("", {})
+        metric = "relative" if source == "combined" else "minutes"
+        return date_used, {metric: point.get("value"), "value": cost.get("value")}
+    return date_used, point
 
 
 def _sample(data: dict, name: str, day: str, source: str = "cost") -> dict:
     arena = data.get("arena", {}).get(name, {}).get(day, {})
     task_day, task = _task(data, source, name, day)
+    if source in STUDIES:
+        study = data.get(source, {}).get(name, {}).get(day, {})
+        return {
+            "base": study.get("score"),
+            "score": study.get("score"),
+            "delta": None,
+            "parts": {},
+            "task": task,
+            "taskDate": task_day,
+            "interval": None,
+            "sessions": None,
+            "config": study.get("config", ""),
+        }
     delta = change(data.get("live", {}).get(name, {}), day) if arena else None
     base = round(arena["value"] / 10, 3) if arena else None
     parts = {} if delta is None else {"live": round(delta * WEIGHT, 3)}
@@ -289,6 +340,9 @@ def build(
     raw = state["data"]
     data = raw if workload == "coding" else {**raw, "live": {}}
     source, task_label = _comparison(data, workload, view)
+    fixed = workload in STUDIES
+    if source == "combined":
+        data = {**data, "combined": _relative_times(data)}
     quality_label = (
         "Arena Coding · Max" if workload == "coding" else "Arena Overall · Max"
     )
@@ -296,26 +350,29 @@ def build(
         quality_label += " (Neon xHigh)"
         if source == "cost":
             task_label += " (Neon xHigh)"
+    if fixed:
+        quality_label = task_label + " · score %"
     if workload == "creative":
         quality_label += " proxy"
     higher = "q" in view
     day = today.isoformat()
     # Always compare one publisher edition. A missing model is unranked for this release.
-    reference = "arena" if higher else source
-    quality_date = max(_dates(data, day), default="")
-    asof = (
-        quality_date
-        if higher
-        else max(
-            (_latest(h, day) for h in data.get(reference, {}).values()), default=""
-        )
-    )
+    quality_key = source if fixed else "arena"
+    reference = quality_key if higher else source
+    if view == "ct" and not fixed and source != "tasks":
+        reference = "cost"
+
+    def latest(key: str) -> str:
+        return max((_latest(h, day) for h in data.get(key, {}).values()), default="")
+
+    quality_date = latest(quality_key)
+    asof = latest(reference)
     stale = bool(
         reference in ("arena", "cost")
         and asof
         and (today - date.fromisoformat(asof)).days > MAX_AGE
     )
-    end = today if higher or not asof else date.fromisoformat(asof)
+    end = today if (higher and not fixed) or not asof else date.fromisoformat(asof)
     days = calendar(end, WINDOW)
     models = []
 
@@ -328,8 +385,8 @@ def build(
     for name in names:
         line = [point(name, d) for d in days]
         current = _sample(data, name, asof or day, source)
-        count = sum(d <= day for d in data.get("arena", {}).get(name, {}))
-        current.update(releases=count, coldStart=count == 1)
+        count = sum(d <= day for d in data.get(quality_key, {}).get(name, {}))
+        current.update(releases=count, coldStart=not fixed and count == 1)
         if stale:
             current.update(
                 task={} if not higher else current["task"],
@@ -351,6 +408,7 @@ def build(
                 observed=asof if value is not None else "",
                 cost=task.get("value"),
                 minutes=task.get("minutes"),
+                relativeTime=task.get("relative"),
                 corroborated=bool(current["parts"]),
             )
         )
@@ -364,7 +422,7 @@ def build(
         best, second = [m["value"] for m in ranked[:2]]
         gap = round(best - second if higher else 100 * (1 - best / second), 2)
         close = gap <= (2 if higher else 5)
-        if higher:
+        if higher and not fixed:
             floor = winner["interval"][0] + best - winner["base"]
             overlap = any(
                 m["interval"][1] + m["value"] - m["base"] >= floor
@@ -389,10 +447,13 @@ def build(
     else:
         if len(ranked) < 2:
             confidence = "One eligible model"
+        elif fixed:
+            confidence = "Fixed study"
         elif not higher:
             confidence = {
                 "tasks": "Two tasks only",
-                "terminal": "66 tasks × 3",
+                "combined": "Three fixed studies",
+                "local": "Local reference",
                 "cost": "Median cost",
                 "duration": "Arena median",
             }[source]
@@ -404,7 +465,11 @@ def build(
             confidence = "Trade-off"
         else:
             confidence = "Separated intervals"
-        if higher:
+        if fixed:
+            why = f"{task_label} · {winner['score']:.2f}% · ${winner['cost']:.2f} · {winner['minutes']:.2f} min/test"
+            if higher and view != "q":
+                why += f" · trade-off {winner['value'] - winner['score']:+.2f}"
+        elif higher:
             delta = sum(winner["parts"].values())
             why = f"Arena {winner['base']:.2f} · " + (
                 f"LiveNerf {delta:+.2f}" if winner["parts"] else "no drift adjustment"
@@ -423,43 +488,62 @@ def build(
                 + " · "
                 + task_label
             )
+    if source == "combined":
+        why += "\nLower relative time is faster. All three studies required."
+        if "Gemini 4 Neon" in names and "Gemini 4 Neon" not in data.get(
+            "migration", {}
+        ):
+            why += " No migration result for Neon."
     if (
+        not fixed
+        and not stale
+        and "c" in view
+        and source != "tasks"
+        and not data.get("cost")
+    ):
+        why = "No Arena cost measurements. Check sources."
+    elif (
         not lead
         and not stale
         and "t" in view
-        and source != "tasks"
+        and source == "duration"
         and not data.get(source)
     ):
         why = "No local duration reference. Select Creative for Blender times or see Method."
     sources = [_source(k, state, names, today) for k in SOURCES]
     used = set()
-    if higher:
-        used.add("arena")
-        if workload == "coding":
-            used.add("live")
-    if view != "q":
+    if fixed:
         used.add(source)
-        if source == "duration" and "c" in view:
-            used.add("cost")
+    else:
+        if higher:
+            used.add("arena")
+            if workload == "coding":
+                used.add("live")
+        if view != "q":
+            if source == "combined":
+                used.update(STUDIES)
+            else:
+                used.add(source)
+            if source != "tasks" and "c" in view:
+                used.add("cost")
     if workload != "coding":
         next(s for s in sources if s["key"] == "live")["weight"] = 0
     task_date = max((m["taskDate"] for m in models), default="")
     evidence = []
-    if higher:
+    if higher and not fixed:
         evidence.append(quality_label)
-    if view != "q":
+    if "c" in view and source in ("combined", "local", "duration"):
+        evidence.append("Arena cost · " + (asof or "unavailable"))
+    if view != "q" or fixed:
         evidence.append(task_label + " · " + (task_date or "unavailable"))
     cold = [m["name"] for m in models if m["coldStart"]]
     if higher and cold:
         why += "\nOnly one quality release · " + ", ".join(cold) + ". No trend yet."
-    if higher and view != "q" and source in ("terminal", "tasks"):
+    if source == "local" and view != "t":
+        why += "\nTime uses a separate coding study."
+    if higher and source == "tasks" and view != "q":
         why += "\nQuality and task measurements use different settings."
-    if (
-        higher
-        and "c" in view
-        and workload == "coding"
-        and source in ("cost", "duration")
-    ):
+    if "c" in view and workload == "coding":
         why += "\nCost covers all Arena workloads."
 
     catalog = sorted(
@@ -470,6 +554,14 @@ def build(
         "workload": workload,
         "workloads": WORKLOADS,
         "qualityLabel": quality_label,
+        "fixedStudy": fixed,
+        "relative": source == "combined",
+        "unit": {
+            "q": "Score %" if fixed else "Quality score",
+            "c": "USD / task",
+            "t": "Relative time ×" if source == "combined" else "Minutes / task",
+            "ct": "USD × relative time" if source == "combined" else "USD × minutes",
+        }.get(view, "Adjusted score"),
         "qualityDate": quality_date,
         "contributors": [
             s["key"] for s in sources if s["enabled"] and s["key"] in used

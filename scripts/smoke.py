@@ -32,6 +32,7 @@ def smoke(tmp: Path) -> None:
             "widgets/PulsePanel.qml",
             "METHOD.md",
             "workload.csv",
+            "studies.csv",
             "licenses/LICENSE",
             "licenses/NOTICE",
         ):

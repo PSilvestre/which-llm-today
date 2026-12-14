@@ -5,10 +5,12 @@ import io
 import json
 import math
 import re
+from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from statistics import mean
 from tempfile import NamedTemporaryFile
 
 Row = tuple[str, str, dict]
@@ -170,14 +172,102 @@ def arena_cost(payload: bytes) -> Iterable[Row]:
         )
 
 
+STUDIES = {
+    "terminal": ("Terminal-Bench 4.1", TERMINAL, "Mini-SWE-agent"),
+    "web": (
+        "Vibe Code 1.1.1",
+        "https://www.vals.ai/benchmarks/vibe-code-v1-1-1",
+        "OpenHands",
+    ),
+    "migration": (
+        "Code Migration 1.1",
+        "https://www.vals.ai/benchmarks/code-migration-v1-1",
+        "Pi",
+    ),
+}
+
+
+def studies(today: str) -> dict[str, Series]:
+    data: dict[str, Series] = {k: {} for k in STUDIES}
+    with Path(__file__).with_name("studies.csv").open() as stream:
+        for row in csv.DictReader(stream):
+            key, name, day = row["study"], row["model"], row["date"]
+            if day > today:
+                continue
+            point = {
+                "value": float(row["seconds"]) / 60,
+                "usd": float(row["usd"]),
+                "score": float(row["score"]),
+                "config": STUDIES[key][2],
+            }
+            SOURCES[key].check(name, day, point, today)
+            history = data[key].setdefault(name, {})
+            if (
+                day in history
+                or not 0 < point["usd"] < 10000
+                or not 0 <= point["score"] <= 100
+            ):
+                raise ValueError("Invalid benchmark edition")
+            history[day] = point
+    return data
+
+
+def radar(payload: bytes) -> Iterable[Row]:
+    """Keep only complete four-task runs from the latest compatible protocol."""
+    feed = json.loads(payload)
+    if feed["schema"] != "intelligence-trends/1":
+        raise ValueError("Unknown Codex Radar schema")
+    batches = sorted(feed["batches"], key=lambda b: b["completed_at"], reverse=True)
+    key = batches[0]["compatibility_key"]
+    if not key:
+        raise ValueError("Missing protocol identity")
+    samples = defaultdict(list)
+    seen = set()
+    for batch in batches:
+        if batch["compatibility_key"] != key:
+            break
+        if batch["protocol"] != "codex-four-weighted-150-v2":
+            raise ValueError("Unrecognized four-task protocol")
+        for run in batch["points"]:
+            if run["effort"] != "max" or run["score"] is None:
+                continue
+            intervals = run.get("task_intervals") or {}
+            if set(intervals) != {"combined", "pelican", "pompeii", "candy"}:
+                continue
+            times = []
+            for task in intervals.values():
+                start, end = (
+                    datetime.fromisoformat(task[k])
+                    for k in ("started_at", "completed_at")
+                )
+                if start.tzinfo is None or end.tzinfo is None or end <= start:
+                    raise ValueError("Invalid task interval")
+                times.append((end.astimezone(UTC), (end - start).total_seconds() / 60))
+            name = feed["models"][run["model"]]
+            identity = (name, tuple(sorted(times)))
+            if identity in seen:
+                continue
+            seen.add(identity)
+            day = max(times)[0].date().isoformat()
+            samples[name, day].extend(minutes for _, minutes in times)
+    for (name, day), values in samples.items():
+        yield (
+            name,
+            day,
+            {
+                "value": round(mean(values), 4),
+                "config": f"Max · {len(values)} tasks · {key[:10]}",
+            },
+        )
+
+
 def terminal(payload: bytes) -> Iterable[Row]:
     for row in csv.DictReader(io.StringIO(payload.decode("utf-8-sig"))):
         yield (
             row["model"],
             row["date"],
             {
-                "value": float(row["usd"]),
-                "minutes": float(row["seconds"]) / 60,
+                "value": float(row["seconds"]) / 60,
                 "config": "Terminal-Bench 4.1 · Mini-SWE-agent · effort unverified",
             },
         )
@@ -351,16 +441,42 @@ SOURCES = {
         arena_cost,
         maximum=10000,
     ),
-    "terminal": Source(
-        "Terminal-Bench",
+    **{
+        key: Source(
+            label,
+            url,
+            "Vals AI · " + label,
+            "min",
+            "Duration",
+            f"Mean time per test · {harness}. Select this workload for its score and cost.",
+            (),
+            terminal,
+            maximum=10000,
+        )
+        for key, (label, url, harness) in STUDIES.items()
+    },
+    "radar": Source(
+        "Codex Radar",
+        "https://codexradar.com/#intelligence-trends",
+        "Codex Radar",
+        "min",
+        "Context",
+        "Mean time per task · four complete intervals per run at Max. Latest compatible series only. No ranking impact.",
+        ("https://codexradar.com/data/intelligence-trends.json",),
+        radar,
+        maximum=10000,
+    ),
+    "local": Source(
+        "Local times",
         TERMINAL,
-        "Vals AI · Terminal-Bench 4.1",
-        "USD",
-        "Workload",
-        "Local reference · 66 tasks × 3 attempts. Mini-SWE-agent, effort unverified. Select Time in Coding for durations.",
+        "Local Terminal-Bench",
+        "min",
+        "Duration",
+        "Override the Coding duration with public-terminal.csv. This leaves named studies unchanged.",
         (),
         terminal,
         maximum=10000,
+        default=False,
     ),
     "duration": Source(
         "Arena time",

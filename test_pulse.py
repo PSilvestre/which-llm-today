@@ -5,6 +5,7 @@ import subprocess
 import sys
 import unittest
 from datetime import date, timedelta
+from math import prod
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -15,7 +16,7 @@ import requests
 
 from which_llm_today import app
 from which_llm_today.report import DEFAULT, VIEWS, backtest, build, calendar
-from which_llm_today.sources import SOURCES, workload
+from which_llm_today.sources import SOURCES, studies, workload
 
 END = date(2026, 12, 14)
 DAYS = calendar(END, 30)
@@ -143,18 +144,17 @@ class Ranking(unittest.TestCase):
     def test_context_has_no_vote(self) -> None:
         s = sample()
         before = build(s, DEFAULT, END)["models"]
-        for key in ("tokrate", "margin"):
+        for key in ("tokrate", "margin", "radar"):
             s["data"][key] = {A: live(-45)}
         self.assertEqual(before, build(s, DEFAULT, END)["models"])
 
-    def test_daily_cost_is_exact_and_task_pairs_stay_together(self) -> None:
+    def test_time_changes_neither_quality_nor_arena_cost(self) -> None:
         s = sample()
         s["data"]["cost"] = {
             n: {DAYS[-1]: {"value": c}} for n, c in zip(DEFAULT, [8, 5, 2])
         }
-        s["data"]["terminal"] = {
-            n: {DAYS[-1]: {"value": c, "minutes": m}}
-            for n, c, m in zip(DEFAULT, [1, 6, 3], [2, 5, 7])
+        s["data"]["local"] = {
+            n: {DAYS[-1]: {"value": m}} for n, m in zip(DEFAULT, [2, 5, 7])
         }
         for view in ("c", "qc"):
             r = build(s, DEFAULT, END, view)
@@ -163,8 +163,12 @@ class Ranking(unittest.TestCase):
             self.assertIsNone(r["models"][0]["line"][-2])
         for view in ("ct", "qct", "qt", "t"):
             r = build(s, DEFAULT, END, view)
-            self.assertEqual(r["taskSource"], "terminal")
-            self.assertEqual(r["models"][0]["cost"], 1)
+            self.assertEqual(r["taskSource"], "local")
+            self.assertEqual(r["models"][0]["cost"], 8)
+            self.assertEqual(r["models"][0]["score"], 142)
+            if "c" in view:
+                self.assertIn("cost", r["contributors"])
+            self.assertIn("local", r["contributors"])
             self.assertEqual(r["models"][0]["minutes"], 2)
             self.assertIsNone(r["models"][0]["line"][-2])
         s["data"]["duration"] = {A: {DAYS[-1]: {"value": 5}}}
@@ -173,7 +177,34 @@ class Ranking(unittest.TestCase):
         self.assertEqual(r["models"][0]["value"], 40)
         self.assertIsNone(r["models"][1]["minutes"])
         del s["data"]["cost"]
-        self.assertEqual(build(s, DEFAULT, END, "c")["taskSource"], "terminal")
+        for view in ("c", "ct", "qc", "qct"):
+            self.assertEqual(build(s, DEFAULT, END, view)["ranked"], 0)
+        self.assertEqual(build(s, DEFAULT, END, "qt")["ranked"], 3)
+
+    def test_fixed_duration_joins_each_dated_cost_without_backfilling(self) -> None:
+        s = sample()
+        s["data"]["local"] = {
+            A: {DAYS[-3]: {"value": 3}, DAYS[-1]: {"value": 2}},
+            B: {DAYS[-3]: {"value": 4}},
+        }
+        s["data"]["cost"] = {
+            name: {day: {"value": price} for day, price in zip(DAYS[-4:], (5, 7, 8, 9))}
+            for name in (A, B)
+        }
+        r = build(s, DEFAULT, END, "ct")
+        self.assertEqual(r["models"][0]["line"][-4:], [None, 21, 24, 18])
+        self.assertEqual(r["models"][1]["line"][-4:], [None, 28, 32, None])
+        self.assertEqual(r["models"][1]["cost"], 9)
+        self.assertIsNone(r["models"][1]["minutes"])
+        self.assertEqual(
+            build(s, DEFAULT, END, "t")["models"][0]["line"][-4:], [None, 3, None, 2]
+        )
+        del s["data"]["local"][A][DAYS[-1]]
+        r = build(s, DEFAULT, END, "ct")
+        self.assertEqual(r["asOf"], DAYS[-1])
+        self.assertEqual(r["taskDate"], DAYS[-3])
+        self.assertEqual(r["models"][0]["value"], 27)
+        self.assertEqual(build(s, DEFAULT, END + timedelta(days=15), "ct")["ranked"], 0)
 
     def test_workload_specific_adjustment_and_cold_start(self) -> None:
         s = sample()
@@ -336,6 +367,112 @@ class Storage(unittest.TestCase):
             )
         )
 
+    def test_dated_coding_aggregate_and_fixed_studies(self) -> None:
+        clock = self.enterContext(patch("which_llm_today.app.datetime"))
+        clock.now.return_value.date.return_value = END
+        report = app.execute("view", "t")
+        self.assertEqual(report["taskDate"], "2026-12-12")
+        self.assertEqual(report["lead"], C)
+        self.assertEqual(report["ranked"], 3)
+        self.assertEqual(report["contributors"], ["terminal", "web", "migration"])
+        self.assertTrue(report["relative"])
+        self.assertIsNone(report["models"][3]["value"])
+        self.assertAlmostEqual(prod(m["relativeTime"] for m in report["models"][:3]), 1)
+        self.assertEqual(app.execute("view", "ct")["ranked"], 0)
+        for key, expected, coverage in [
+            ("web", NEON, 4),
+            ("migration", C, 3),
+            ("terminal", C, 4),
+        ]:
+            app.execute("workload", key)
+            base = app.execute("view", "q")
+            for view in VIEWS:
+                r = app.execute("view", view)
+                self.assertEqual(r["contributors"], [key])
+                self.assertFalse(r["relative"])
+                self.assertEqual(r["ranked"], coverage)
+                self.assertFalse(r["stale"])
+                for row, ref in zip(r["models"], base["models"], strict=True):
+                    self.assertEqual(row["value"], row["line"][-1])
+                    for metric in ("cost", "score", "minutes"):
+                        self.assertEqual(row[metric], ref[metric])
+                    self.assertIsNone(row["interval"])
+                if view in ("qct", "t"):
+                    self.assertEqual(r["lead"], expected)
+        for model, seconds in zip(
+            base["models"], (3307, 3406, 1951, 2166), strict=True
+        ):
+            self.assertAlmostEqual(model["minutes"] * 60, seconds)
+        clock.now.return_value.date.return_value = date(2026, 12, 11)
+        app.execute("workload", "coding")
+        self.assertEqual(app.execute("view", "t")["ranked"], 0)
+
+    def test_relative_time_is_independent_of_watchlist_and_task_length(self) -> None:
+        s = sample()
+        s["data"].update(studies(DAYS[-1]))
+        s["data"]["cost"] = {n: {DAYS[-1]: {"value": 5}} for n in DEFAULT}
+        old = build(s, DEFAULT, END, "qct")
+        self.assertEqual(old["models"][0]["score"], 142)
+        self.assertEqual(old["models"][0]["cost"], 5)
+        self.assertIsNone(old["models"][3]["relativeTime"])
+        for rows in s["data"]["web"].values():
+            for row in rows.values():
+                row["value"] *= 100
+        new = build(s, [C], END, "qct")
+        self.assertEqual(new["models"][0]["value"], old["models"][2]["value"])
+        self.assertAlmostEqual(
+            new["models"][0]["relativeTime"], old["models"][2]["relativeTime"]
+        )
+        del s["data"]["migration"]
+        self.assertEqual(build(s, DEFAULT, END, "qct")["ranked"], 0)
+        self.assertEqual(build(s, DEFAULT, END, "qc")["ranked"], 3)
+
+    def test_radar_measures_separate_intervals_and_resets_on_protocol_change(
+        self,
+    ) -> None:
+        def batch(day: str, key: str, mins: int) -> dict:
+            intervals = {
+                name: {
+                    "started_at": f"{day}T0{i}:00:00Z",
+                    "completed_at": f"{day}T0{i}:{mins:02}:00Z",
+                }
+                for i, name in enumerate(("combined", "candy", "pelican", "pompeii"))
+            }
+            return {
+                "completed_at": day,
+                "compatibility_key": key,
+                "protocol": "codex-four-weighted-150-v2",
+                "points": [
+                    {
+                        "model": "astra",
+                        "effort": "max",
+                        "score": 100,
+                        "task_intervals": intervals,
+                    }
+                ],
+            }
+
+        partial = batch(DAYS[-1], "new", 20)
+        del partial["points"][0]["task_intervals"]["pelican"]
+        feed = {
+            "schema": "intelligence-trends/1",
+            "models": {"astra": C},
+            "batches": [
+                batch(DAYS[-4], "old", 12),
+                batch(DAYS[-3], "new", 7),
+                batch(DAYS[-3], "new", 7),
+                batch(DAYS[-3], "new", 9),
+                partial,
+            ],
+        }
+        result = SOURCES["radar"].read(json.dumps(feed).encode(), DAYS[-1])
+        self.assertEqual(list(result[C]), [DAYS[-3]])
+        self.assertEqual(result[C][DAYS[-3]]["value"], 8)
+        self.assertNotIn(
+            "radar",
+            build({"data": {"radar": result}}, DEFAULT, END, "t")["contributors"],
+        )
+
     def test_local_references_and_settings(self) -> None:
         (app.CONFIG / "public-terminal.csv").write_text(
             f"model,date,usd,seconds\n{A},2026-11-01,3,90\n"
@@ -346,9 +483,11 @@ class Storage(unittest.TestCase):
         self.enterContext(
             patch("which_llm_today.app.datetime")
         ).now.return_value.date.return_value = END
-        r = app.execute("view", "t")
+        self.assertTrue(app.execute("view", "t")["relative"])
+        r = app.execute("enable", "local")
         self.assertEqual(r["workload"], "coding")
         self.assertEqual(r["models"][0]["minutes"], 1.5)
+        self.assertTrue(app.execute("disable", "local")["relative"])
         self.assertEqual(app.execute("disable", "terminal")["lead"], B)
         app.execute("enable", "terminal")
         self.assertEqual(app.execute("workload", "general")["lead"], B)

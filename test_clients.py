@@ -102,14 +102,19 @@ class Clients(unittest.TestCase):
                     tray.view, Qt.LeftButton, Qt.NoModifier, QPoint(x, 148)
                 )
                 wait_for_report(mode)
-            for x, workload in [(255, "general"), (425, "creative"), (96, "coding")]:
+            for x, y, workload in [
+                (255, 107, "general"),
+                (425, 107, "creative"),
+                (96, 144, "terminal"),
+                (255, 144, "web"),
+                (425, 144, "migration"),
+                (96, 107, "coding"),
+            ]:
                 QTest.mouseClick(
                     tray.view, Qt.LeftButton, Qt.NoModifier, QPoint(453, 66)
                 )
                 QTest.qWait(70)
-                QTest.mouseClick(
-                    tray.view, Qt.LeftButton, Qt.NoModifier, QPoint(x, 107)
-                )
+                QTest.mouseClick(tray.view, Qt.LeftButton, Qt.NoModifier, QPoint(x, y))
                 QTest.qWait(65)
                 wait_for_report("t")
                 self.assertEqual(

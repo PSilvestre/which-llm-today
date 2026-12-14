@@ -20,7 +20,7 @@ COMMANDS = {
     "add": "Track an exact MODEL name",
     "remove": "Stop tracking MODEL",
     "reset": "Restore the default models",
-    "workload": "Select coding (default), general or creative",
+    "workload": "Select coding, terminal, web, migration, general or creative",
     "predictions": "List locally recorded picks for this workload and watchlist",
     "view": "Select a VIEW for the terminal and both widgets",
     "penalty": "Set POINTS deducted for each doubling of cost or time",
@@ -132,6 +132,8 @@ def render(report: dict, command: str, value: str | None) -> str:
         )
         return "\n".join(blocks)
     if command == "why":
+        if report["fixedStudy"]:
+            return render(report, "show", None)
         rows = [
             [
                 "Model",
@@ -191,8 +193,7 @@ def render(report: dict, command: str, value: str | None) -> str:
         return table(rows)
     if command == "history":
         days, lines = report["days"], [m["line"] for m in models]
-        if view == "q":
-            label = "Quality (points)"
+        label += " · " + report["unit"]
         if value:
             source = next((s for s in report["sources"] if s["key"] == value), None)
             if not source:
@@ -211,15 +212,23 @@ def render(report: dict, command: str, value: str | None) -> str:
     )
     columns = []
     if "q" in view:
-        columns.append(("Arena ÷ 10", "base"))
+        columns.append(("Score %" if report["fixedStudy"] else "Arena ÷ 10", "base"))
         if report["workload"] == "coding":
             columns.append(("LiveNerf Δ", "live"))
     if "c" in view:
         columns.append(("USD/task", "cost"))
     if "t" in view:
-        columns.append(("Min/task", "minutes"))
+        columns.append(
+            ("Time ×", "relativeTime")
+            if report["relative"]
+            else ("Min/task", "minutes")
+        )
     rows = [["Model", *(title for title, _ in columns), "Result"]]
     unit = {"c": "$", "t": " min", "ct": " USD·min"}.get(view, "")
+    if report["relative"]:
+        unit = {"t": "×", "ct": " USD×"}.get(view, "")
+    if report["fixedStudy"] and view == "q":
+        unit = "%"
     for m in models:
         values = {**m, **m["parts"]}
         rows.append(
@@ -231,7 +240,12 @@ def render(report: dict, command: str, value: str | None) -> str:
         )
     failed = [s["label"] for s in report["sources"] if s["error"]]
     note = ""
-    if not report["demo"] and not report["checked"] and "q" in view:
+    if (
+        not report["fixedStudy"]
+        and not report["demo"]
+        and not report["checked"]
+        and "q" in view
+    ):
         note = "\nRun 'which-llm-today sync' to collect measurements."
     elif failed:
         note = "\nRefresh errors · " + ", ".join(failed)

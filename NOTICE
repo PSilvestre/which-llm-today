@@ -7,4 +7,14 @@ The bundled numerical task sample is adapted from One-Shot 3D Bench by
 cfahlgren1, CC BY 4.0. We extracted two cost and duration pairs per model.
 https://huggingface.co/datasets/cfahlgren1/oneshot-3d-bench/tree/6ed20f3b4b569dfb4c8ff760eed72a8c8479c64c
 https://creativecommons.org/licenses/by/4.0/
+Selected benchmark scores, costs and mean task times are from Vals AI.
+Times were converted to seconds at the precision shown by the publisher.
+Code Migration 1.1, 9 December 2026
+https://www.vals.ai/benchmarks/code-migration-v1-1
+Vibe Code 1.1.1, 11 December 2026
+https://www.vals.ai/benchmarks/vibe-code-v1-1-1
+Terminal-Bench 4.1, 12 December 2026
+https://www.vals.ai/benchmarks/terminal-bench-4-1
+Daily mean task times derived from Codex Radar author intervals.
+https://codexradar.com/data/intelligence-trends.json
 See which_llm_today/METHOD.md for external sources and transformations.

@@ -20,7 +20,7 @@ from .report import (
     build,
     forecast,
 )
-from .sources import SOURCES, Source, valid_name, workload
+from .sources import SOURCES, STUDIES, Source, studies, valid_name, workload
 
 CACHE = Path(os.getenv("XDG_CACHE_HOME", Path.home() / ".cache")) / "model-pulse"
 CONFIG = Path(os.getenv("XDG_CONFIG_HOME", Path.home() / ".config")) / "model-pulse"
@@ -124,7 +124,7 @@ def _edit(prefs: dict, action: str, value: str | None) -> None:
         prefs["view"] = value
     elif action == "workload":
         if value not in WORKLOADS:
-            raise ValueError("choose coding, general or creative")
+            raise ValueError("choose a workload from " + ", ".join(WORKLOADS))
         prefs["workload"] = value
     elif action == "penalty":
         if float(value) not in PENALTIES:
@@ -287,6 +287,7 @@ def _snapshot(today: str, prefs: dict, warnings: list[str]) -> dict:
     entries = _entries(today, warnings)
     data = {}
     status = {}
+    benchmarks = studies(today)
     for key, spec in SOURCES.items():
         active = key not in prefs["disabled"]
         items = [entries.get(url, {}) for url in spec.endpoints] if active else []
@@ -306,11 +307,14 @@ def _snapshot(today: str, prefs: dict, warnings: list[str]) -> dict:
                     n: {d: item[category] for d, item in h.items() if category in item}
                     for n, h in points.items()
                 }
-            elif key in ("terminal", "duration"):
+            elif key in benchmarks:
+                points = benchmarks[key]
+            elif key in ("duration", "local"):
+                filename = (
+                    "public-terminal.csv" if key == "local" else "public-duration.csv"
+                )
                 try:
-                    points = spec.read(
-                        (CONFIG / f"public-{key}.csv").read_bytes(), today
-                    )
+                    points = spec.read((CONFIG / filename).read_bytes(), today)
                 except FileNotFoundError:
                     pass
                 except (ValueError, KeyError, TypeError, OSError, csv.Error):
@@ -385,7 +389,7 @@ def execute(action: str, value: str | None = None, *, demo: bool = False) -> dic
 def _demo_report(action: str, prefs: dict) -> dict:
     from .demo import TODAY, sample
 
-    state = sample()
+    state = sample(prefs["workload"])
     state["status"] = {}
     for key in prefs["disabled"]:
         state["data"].pop(key, None)
@@ -436,7 +440,11 @@ def _journal(
     if save and (report["lead"] or report["qualityDate"]):
         day = report["qualityDate"]
         f = None
-        if day and (today - date.fromisoformat(day)).days <= MAX_AGE:
+        if (
+            mode not in STUDIES
+            and day
+            and (today - date.fromisoformat(day)).days <= MAX_AGE
+        ):
             f = forecast(state["data"], prefs["models"], day)
         row = {
             "recorded": today.isoformat(),
@@ -477,6 +485,8 @@ def _report(action: str, prefs: dict, state: dict, today: date) -> dict:
     if action == "predictions":
         report["predictions"] = saved
     if action == "backtest":
+        if mode in STUDIES:
+            raise ValueError("Fixed studies have no next-release backtest")
         try:
             report["backtest"] = backtest(
                 state["data"],

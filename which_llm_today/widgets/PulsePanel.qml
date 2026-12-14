@@ -30,8 +30,8 @@ Column {
     readonly property int leader: models.findIndex(m => m.name === report.lead)
     readonly property bool showDate: comparing && (mode === "c" || mode === "t") && cursor < 0
     readonly property int step: report.penalties.indexOf(report.penalty)
-    readonly property string metric: quality ? "Quality · points" : mode === "c" ? "Cost · USD/task" :
-        mode === "t" ? "Time · min/task" : mode === "ct" ? "Cost × time · USD min" : "Adjusted score · points"
+    readonly property string metric: report.unit ?? "Result"
+    readonly property bool study: report.fixedStudy === true
     readonly property var dates: overview ? report.days : feed.days
     readonly property var lines: overview ? models.map(m => m.line) : feed.lines
     readonly property int cursor: plot.cursor
@@ -45,7 +45,7 @@ Column {
     function task(v, kind) {
         if (v == null) return "—"
         if (kind==="c") return "$"+v.toFixed(v<.1?4:2)
-        if (kind==="t") return v.toFixed(1)+"m"
+        if (kind==="t") return report.relative ? v.toFixed(2)+"×" : v.toFixed(1)+"m"
         return v.toFixed(v>0 && v<.1?4:2)
     }
     function tint(c,a) { return Qt.rgba(c.r,c.g,c.b,a) }
@@ -125,12 +125,13 @@ Column {
             onClicked: { panel.picking = !panel.picking; panel.choosing = false }
         }
     }
-    Row {
+    Grid {
+        columns: 3
         visible: panel.picking
         width: parent.width
         spacing: 6
         Repeater {
-            model: ["coding","general","creative"]
+            model: Object.keys(panel.report.workloads)
             Chip {
                 required property string modelData
                 width: (panel.width-12)/3
@@ -242,7 +243,7 @@ Column {
         visible: !panel.managing && !panel.choosing
         Repeater {
             model: panel.comparing ? ["MODEL","QUALITY","COST","TIME",panel.cursor >= 0 ? "CHART" : panel.showDate ? "AS OF" : panel.higher ? "SCORE" : "RESULT"] :
-                panel.overview ? ["MODEL","ARENA /10","LIVE Δ",panel.cursor >= 0 ? "CHART" : "SCORE"] : ["MODEL","LATEST","CHART",panel.feed.role==="Workload"?"MINUTES":"QUALITY Δ"]
+                panel.overview ? ["MODEL",panel.study ? "SCORE %" : "ARENA /10",panel.study ? "COST" : "LIVE Δ",panel.cursor >= 0 ? "CHART" : "SCORE"] : ["MODEL","LATEST","CHART",panel.feed.role==="Workload"?"MINUTES":"QUALITY Δ"]
             Label {
                 required property string modelData
                 required property int index
@@ -291,14 +292,14 @@ Column {
             Label {
                 width: panel.comparing ? 78 : 84; height: 32
                 horizontalAlignment: Text.AlignRight
-                text: panel.comparing ? panel.task(score.modelData.cost,"c") : panel.overview ? (score.modelData.parts.live == null ? "—" : panel.signed(score.modelData.parts.live)) :
+                text: panel.comparing ? panel.task(score.modelData.cost,"c") : panel.overview ? panel.study ? panel.task(score.modelData.cost,"c") : (score.modelData.parts.live == null ? "—" : panel.signed(score.modelData.parts.live)) :
                       panel.value(panel.cursor<0 ? panel.feed.values[score.index] : score.point)
             }
             Label {
                 visible: panel.comparing
                 width: 78; height: 32
                 horizontalAlignment: Text.AlignRight
-                text: panel.task(score.modelData.minutes,"t")
+                text: panel.task(panel.report.relative ? score.modelData.relativeTime : score.modelData.minutes,"t")
             }
             Label {
                 width: panel.comparing ? 78 : 84; height: 32
@@ -330,7 +331,7 @@ Column {
         }
     }
     Label {
-        visible: panel.overview && panel.comparing
+        visible: panel.overview && (panel.comparing || panel.study)
         width: parent.width
         font.pixelSize: 12
         color: panel.subtle
@@ -346,7 +347,7 @@ Column {
         elide: Text.ElideNone
         text: panel.report.why + (!panel.higher || !panel.report.lead ? "" :
             (Object.keys(panel.report.sensitivity).length ? "\n" + (panel.report.sensitive ? "Pick changes when weights vary." : "Same pick across tested weights.") : "") +
-            "\nArena · published intervals ÷ 10" +
+            (panel.study ? "" : "\nArena · published intervals ÷ 10") +
             panel.models.filter(m => m.interval).map(m => "\n" + m.name + "   " + m.interval[0].toFixed(1) + "–" +
                 m.interval[1].toFixed(1) + "   ·   " + m.sessions + " sessions").join(""))
     }

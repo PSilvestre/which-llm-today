@@ -8,16 +8,17 @@ Arena comparisons use Max for all models except Gemini 4 Neon, which uses xHigh 
 
 ## Source audit
 
-Reviewed 14 December 2026. Priority reflects the usefulness of each measurement for the decision. Several sources cannot meaningfully share a scale. Only the first two enter the quality calculation.
+Reviewed 14 December 2026. Priority reflects the usefulness of each measurement for the decision. Several sources cannot meaningfully share a scale. Only the first two enter aggregate coding quality. Named studies use their own published scores.
 
 | Priority | Publisher and evidence | Role and limits |
 | --- | --- | --- |
 | 1 | [Agent Arena](https://arena.ai/resources/agent-arena-signals) covers real agent sessions across many workloads. The [published dataset](https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset) includes dates, session counts and intervals. | The Code or Overall Max-effort index supplies the baseline. A separate [cost series](https://arena.ai/blog/agent-categories-and-cost) supplies median USD per task across workloads at Max. User mix and overlapping sessions limit comparisons. Irregular releases can miss short outages. |
 | 2 | [LiveNerf by ninjahawk](https://github.com/ninjahawk/livenerf) repeats a fixed 78-question panel in Claude Code. | Coding only. Limited adjustment of up to 2.4 points in either direction. The small repeated panel was selected for Opus. Fable's bridge uses the same items. Neither generalizes to every task. Astra receives no adjustment. |
-| 3 | [Vals AI Terminal-Bench 4.1](https://www.vals.ai/benchmarks/terminal-bench-4-1) evaluates 66 tasks three times with Mini-SWE-agent. | Optional local Coding time and matching cost. Effort is unverified. Regraded 4.0 trials count once. |
+| 3 | [Vals AI](#coding-duration) reports three fixed task suites. | One relative time input to Coding. Named workloads each use one suite for all three metrics. |
 | 4 | [One-Shot 3D Bench by cfahlgren1](https://huggingface.co/datasets/cfahlgren1/oneshot-3d-bench/tree/6ed20f3b4b569dfb4c8ff760eed72a8c8479c64c) runs the same two Blender tasks across models. | Creative cost and time only. No quality vote. One run per model per task gives no reliable estimate of variance. |
 | 5 | [MarginLab](https://marginlab.ai/methodology/) runs fixed SWE-Bench Pro tasks. | Optional context only. We read its [daily status feed](https://marginlab.ai/status.json) at High effort. Different harnesses, a short local history and separate [noncommercial terms](https://marginlab.ai/license/) limit use. |
 | 6 | [Tokrate](https://tokrate.dev/methodology) aggregates contributor telemetry. | Response speed in tokens per second. The median includes first-token wait and excludes tool runs. Mixed effort, workloads, tokenizers and sample sizes make this unsuitable for scoring task duration or quality. |
+| 7 | [Codex Radar](https://codexradar.com/#intelligence-trends) publishes individual task intervals. | Daily context only. Four selected tasks and one model family cannot represent general coding performance. |
 
 ### Independent evidence
 
@@ -40,18 +41,38 @@ General and Creative use the unadjusted baseline. The Coding multiplier is a jud
 
 Coding and General use [Arena task costs](https://arena.ai/blog/agent-categories-and-cost) by default. Arena considers at most the first three tasks per session. Its [leaderboard](https://arena.ai/leaderboard/agent) reports a rolling 60-day median. Consecutive releases can share observations. Cost covers all tasks even when quality uses the Code category. Match Max effort, exact model name and UTC publication date. Skip null costs. A missed day stays missing. Cost-only views stop ranking an Arena cost release after 14 days.
 
+### Coding duration
+
+The [Arena download](https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset) omits duration. We use [dated results](studies.csv) from three Vals AI studies. The dates follow each leaderboard’s published edition. A six-hour feed refresh does not rerun a study. Hour-and-minute values have minute precision even though we store seconds.
+
+| Workload | Published edition | Harness and limits |
+| --- | --- | --- |
+| [Terminal-Bench 4.1](https://www.vals.ai/benchmarks/terminal-bench-4-1) | 12 Dec 2026 | Mini-SWE-agent, 66 tasks, three runs. Includes non-software tasks. The 4.1 regrade and original 4.0 runs count once. |
+| [Web apps · Vibe Code 1.1.1](https://www.vals.ai/benchmarks/vibe-code-v1-1-1) | 11 Dec 2026 | OpenHands builds web apps against test suites. |
+| [Code Migration 1.1](https://www.vals.ai/benchmarks/code-migration-v1-1) | 9 Dec 2026 | Pi migrates existing code. No Gemini 4 Neon result. |
+
+Within a named workload, use its published score in percent, dollars per test and mean minutes per test for every toggle. No Arena baseline, LiveNerf adjustment, confidence interval or next-release backtest applies. Mixed scores use the same two-point default trade-off as Coding. These adjusted scores are no longer percentages.
+
+For Coding, divide each model’s mean minutes by the geometric mean of Fable 5.2, Opus 5.5 and Astra 6.3 on that same study. These three reference models have complete coverage. Changing the watchlist leaves this reference unchanged. Take the geometric mean of the three ratios, which gives each task suite one third of the log weight. This keeps longer migration tasks from dominating shorter tasks. A relative time of 0.80× represents 20% less time than the reference. Models missing any study remain unranked whenever aggregate Time is on. The first complete set is dated 12 December.
+
+The three studies use different harnesses and one publisher. They supply one timing factor, with no additional quality votes. Enabling Time preserves Arena Code, the LiveNerf adjustment and Arena median cost. Effort and tasks may differ between studies and Arena. Combining price and time ranks trade-offs and does not predict an individual bill or session.
+
+### Daily completion times
+
+[Codex Radar’s published series](https://codexradar.com/data/intelligence-trends.json) contains separate author start and finish timestamps. We require Max effort, a graded result and all four task intervals. We deduplicate identical runs and average individual elapsed minutes across complete runs on each UTC completion date. This excludes idle gaps between tasks and judging time. We keep only the newest contiguous compatibility key for the four-task protocol. A missing day stays empty. The publisher selects successful author intervals, which can bias timing. This series appears under Sources and never alters cross-model picks. Token throughput and time to first token remain separate.
+
 ### Local duration references
 
-The [published Arena dataset](https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset) has no task duration field. No automated requests go to the leaderboard pages. Two optional CSV files under `$XDG_CONFIG_HOME/model-pulse/` (normally `~/.config/model-pulse/`) let you supply published measurements you may use. The code license does not cover these data. Confirm your rights before redistributing populated files or charts.
+You can supply either CSV under `$XDG_CONFIG_HOME/model-pulse/` (normally `~/.config/model-pulse/`). No automated requests go to the leaderboard pages. The software license covers the code. Check data terms before redistributing tables or charts.
 
 | Local file | Header | Source and units |
 | --- | --- | --- |
-| `public-terminal.csv` | `model,date,usd,seconds` | [Vals AI Terminal-Bench 4.1](https://www.vals.ai/benchmarks/terminal-bench-4-1), cost per test in USD and duration per test in seconds |
-| `public-duration.csv` | `model,date,minutes` | [Agent Arena](https://arena.ai/leaderboard/agent), Max effort, overall P50 minutes per task |
+| `public-terminal.csv` | `model,date,seconds` | Vals AI Terminal-Bench 4.1 mean seconds per test. Older files with an extra `usd` column also work. We ignore that column. |
+| `public-duration.csv` | `model,date,minutes` | [Agent Arena](https://arena.ai/leaderboard/agent) overall P50 minutes per task at Max effort |
 
-Use one row per exact catalog name and publication date in YYYY-MM-DD form. Omit missing measurements. The parser rejects duplicate model dates, future dates and invalid numbers. Choose Sources to check the readings. Local files can be disabled there. The published study date identifies an edition, not the day every task ran.
+Enable the optional local override with `which-llm-today enable local`. A supplied Terminal-Bench file then replaces the aggregate timing input with minutes for Coding only. Use `which-llm-today disable local` to restore the aggregate. Use one row per exact catalog name and UTC publication date in YYYY-MM-DD form. Omit missing measurements. The parser rejects duplicate model dates, future dates and invalid numbers. The study date identifies an edition, not the day every task ran.
 
-For Coding with Time, prefer Terminal-Bench. Use the same study's cost if Cost is also on. If the Terminal-Bench file is absent or disabled, use Arena duration and same-day Arena cost. For Coding without Time, Terminal-Bench can supply cost if the entire Arena cost feed is unavailable. General always uses Arena. Never fill a missing model from another workload. A fixed Terminal-Bench edition applies only from its publication onward. It describes a different harness from Arena, and the public methodology does not confirm matching effort. The widget labels both inputs. Neither speed in tokens per second nor the number of output tokens can substitute for measured completion time.
+General uses local Arena duration. Coding can use that source if Terminal-Bench is disabled or unavailable. Missing models stay unranked when Time is selected. Missing Arena prices never fall back to a different benchmark. Select Creative explicitly to compare Blender tasks.
 
 ### Creative
 
@@ -63,13 +84,13 @@ The [bundled table](workload.csv) contains cost and duration pairs for 15 models
 | --- | --- |
 | Quality | Highest adjusted quality |
 | Cost | Lowest reported USD per task |
-| Time | Lowest reported minutes per task |
-| Cost + Time | Lowest product of reported USD and minutes |
+| Time | Lowest relative time or minutes per task |
+| Cost + Time | Lowest product of USD and the selected time metric |
 | Quality plus Cost or Time or both | Highest quality after the selected trade-offs below |
 
-For each selected trade-off, subtract `penalty × log2(cost / 10 USD)` or `penalty × log2(minutes / 20)`. The reference values set the score origin. They have no effect on ordering. The default penalty is two points per doubling, so a model twice as expensive needs two extra quality points to tie. A model twice as expensive and twice as fast breaks even when both matter equally.
+For each selected trade-off, subtract `penalty × log2(cost / 10 USD)` or `penalty × log2(minutes / 20)`. For relative time, the deduction is `penalty × log2(relative time)` with 1× as the reference. The reference values set the score origin. They have no effect on ordering. The default penalty is two points per doubling, so a model twice as expensive needs two extra quality points to tie. A model twice as expensive and twice as fast breaks even when both matter equally.
 
-Fixed studies contribute one point per edition to task-only views. Mixed views evaluate each Arena release using the latest complete study edition published by that date. A newer edition replaces the entire previous cohort. Arena medians instead require exact dates. Missing required inputs exclude the model. Ties use watchlist order.
+Time alone shows one point per fixed study edition. Coding and General use the quality release date when Quality is on and the cost release date for Cost or Cost + Time. Each release uses only the latest study published by that date. A newer edition replaces the entire previous cohort. Arena medians instead require exact dates. Missing required inputs exclude the model. Ties use watchlist order.
 
 ## Reading uncertainty
 

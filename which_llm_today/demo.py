@@ -9,7 +9,7 @@ from .report import DEFAULT, calendar
 TODAY = date(2026, 12, 14)
 
 
-def sample() -> dict:
+def sample(workload: str = "coding") -> dict:
     data = {
         key: {} for key in ("arena", "live", "tokrate", "tasks", "cost", "duration")
     }
@@ -51,5 +51,18 @@ def sample() -> dict:
         data["duration"][name] = {
             day: {"value": p["minutes"], "config": "Simulated · Max"}
             for day, p in history.items()
+        }
+    if workload in ("terminal", "web", "migration"):
+        key = workload
+        data[key] = {
+            n: {
+                TODAY.isoformat(): {
+                    "value": h[TODAY.isoformat()]["minutes"],
+                    "usd": h[TODAY.isoformat()]["value"],
+                    "score": 80 - i,
+                    "config": "Simulated",
+                }
+            }
+            for i, (n, h) in enumerate(data["tasks"].items())
         }
     return {"data": data, "demo": True}
