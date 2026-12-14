@@ -27,4 +27,4 @@ module-root = ""
 source-include = ["docs/demo.py","docs/demo.webp","Widget.qml","plugin.json","pulse.py","test_*.py","justfile","scripts/*","uv.lock"]
 
 [project.urls]
-Repository = "https://github.com/PSilvestre/which-llm-today-public"
+Repository = "https://github.com/PSilvestre/which-llm-today"

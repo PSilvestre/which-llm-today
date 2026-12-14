@@ -92,7 +92,7 @@ def export(report: dict, filename: str) -> None:
     text(
         36,
         height - 84,
-        "Which LLM Today?   ·   github.com/PSilvestre/which-llm-today-public",
+        "Which LLM Today?   ·   github.com/PSilvestre/which-llm-today",
     )
     if report["demo"]:
         text(36, height - 48, "Demonstration only. No published measurements.")

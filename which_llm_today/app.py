@@ -18,7 +18,7 @@ CONFIG = Path(os.getenv("XDG_CONFIG_HOME", Path.home() / ".config")) / "model-pu
 STATE = CACHE / "public-v2.json"
 PREFS = CONFIG / "public.json"
 VERSION = 2
-AGENT = "which-llm-today/1.0 (+https://github.com/PSilvestre/which-llm-today-public)"
+AGENT = "which-llm-today/1.0 (+https://github.com/PSilvestre/which-llm-today)"
 LIMIT = 16 * 1024 * 1024
 
 
