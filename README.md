@@ -8,7 +8,11 @@ Run the following from a clean release checkout of `main`, adjusting the path to
 uv run --locked python ../which-llm-today-pages/build.py
 ```
 
-The builder reads the CLI’s version 2 report. It runs one sync in temporary XDG directories and requests all seven views from that cache. The output contains public dates, names, scores and recommendation metadata. A missing feed or an unknown report format stops the build before it replaces the snapshot.
+The builder reads the CLI’s version 2 report in temporary XDG directories. It runs one sync and checks all seven views for each of four workloads. It rejects a changed input for the same model, metric, workload and release date.
+
+- `views` holds the Coding aggregate. Quality comes from Arena Code and LiveNerf, cost from Arena medians and relative time from three Vals AI studies.
+- `studies` holds Terminal-Bench, Vibe Code and Code Migration. Each uses its own score, price and time across all toggles.
+- `radar` holds the independent GPT-6.3 Astra Max daily series from Codex Radar. A missing context feed leaves rankings intact.
 
 The refresh workflow on `main` runs every six hours once the repository is public and the repository variable `BENCHMARKS_APPROVED` is set to `true`. Only the final job can write to Git, and it updates only `data.json` on the `site` branch. GitHub Pages stays disabled.
 

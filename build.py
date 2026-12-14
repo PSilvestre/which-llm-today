@@ -27,34 +27,76 @@ def snapshot(home: str) -> dict:
     if first["version"] != 2:
         raise ValueError("Review source labels before publishing a new report format")
     feeds = {s["key"]: s for s in first["sources"]}
-    for key in ("arena", "live", "cost", "tasks"):
+    studies = ("terminal", "web", "migration")
+    required = ("arena", "live", "cost", *studies)
+    for key in required:
         feed = feeds[key]
         if feed["error"] or not feed["last"] or not feed["enabled"]:
             raise ValueError(f"No usable {key} data. Keeping the previous publication.")
-    views = {}
-    for key in first["views"]:
-        # Arena omits duration. Views requiring time use one complete Blender study.
-        workload = "creative" if "t" in key else "coding"
+
+    def comparison(workload: str) -> dict:
         cli("workload", workload)
-        report = cli("view", key)
-        if report["workload"] != workload or report["taskSource"] != (
-            "tasks" if "t" in key else "cost"
-        ):
-            raise ValueError(f"Unexpected benchmark for {key}")
-        if report["view"] != key or not report["asOf"]:
-            raise ValueError(f"Invalid view {key}")
-        views[key] = {
-            field: report[field]
-            for field in ("days", "asOf", "confidence", "lead", "stale", "workload")
-        }
-        views[key]["models"] = [
-            {field: model[field] for field in ("name", "line", "value")}
-            for model in report["models"]
-        ]
+        views = {}
+        inputs = {}
+        for key in first["views"]:
+            report = cli("view", key)
+            expected = (
+                workload
+                if workload in studies
+                else ("combined" if "t" in key else "cost")
+            )
+            if report["workload"] != workload or report["taskSource"] != expected:
+                raise ValueError(f"Unexpected benchmark for {key}")
+            if report["view"] != key or not report["asOf"]:
+                raise ValueError(f"Invalid view {key}")
+            if (
+                workload == "coding"
+                and "c" in key
+                and "cost" not in report["contributors"]
+            ):
+                raise ValueError(f"Missing Arena cost in {key}")
+            for row, baseline in zip(report["models"], first["models"], strict=True):
+                if row["name"] != baseline["name"]:
+                    raise ValueError("Model order changed")
+                for metric, field in (
+                    ("q", "score"),
+                    ("c", "cost"),
+                    ("t", "relativeTime" if report["relative"] else "minutes"),
+                ):
+                    if metric in key:
+                        identity = (row["name"], report["asOf"], metric)
+                        if inputs.setdefault(identity, row[field]) != row[field]:
+                            raise ValueError(f"{metric} changed in {key}")
+            views[key] = {
+                field: report[field]
+                for field in (
+                    "days",
+                    "asOf",
+                    "confidence",
+                    "lead",
+                    "stale",
+                    "workload",
+                    "unit",
+                    "relative",
+                    "close",
+                )
+            }
+            views[key]["models"] = [
+                {field: model[field] for field in ("name", "line", "value")}
+                for model in report["models"]
+            ]
+        return views
+
+    radar = feeds["radar"]
+    astra = [row["name"] for row in first["models"]].index("GPT-6.3 Astra")
     return {
         "checked": datetime.fromtimestamp(first["checked"], UTC).isoformat(),
-        "dates": {k: feeds[k]["last"] for k in ("arena", "live", "cost", "tasks")},
-        "views": views,
+        "dates": {k: feeds[k]["last"] for k in required},
+        "views": comparison("coding"),
+        "studies": {name: comparison(name) for name in studies},
+        "radar": {"days": radar["days"], "minutes": radar["lines"][astra]}
+        if not radar["error"]
+        else None,
     }
 
 
