@@ -1,276 +1,98 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-type="software">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Which LLM Today? — Compare coding models from your Linux taskbar</title>
-<meta name="description" content="Compare LLM quality, cost and task speed over time. Try the interactive demo, then install the open-source CLI, system tray app or DankMaterialShell widget.">
-<meta name="theme-color" content="#f8f8f0">
-<meta property="og:title" content="Which LLM Today?">
-<meta property="og:description" content="See how the coding model you pick changes with quality, cost and speed. Try it in your browser.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='10' fill='%230d302b'/%3E%3Cpath d='M5 24L14 13L21 20L31 9' stroke='%238af0c4' stroke-width='3' fill='none'/%3E%3C/svg%3E">
-<style>
-:root{--ink:#102c29;--leaf:#066950;--rule:#cdd8ce;--paper:#f8f8f0;--mono:ui-monospace,"SFMono-Regular",Consolas,monospace}
-*{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
-a{color:inherit;text-underline-offset:4px}a:hover{color:var(--leaf)}
-button{color:inherit;font:inherit;cursor:pointer;border:0;background:none}
-button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #ea8a32;outline-offset:4px}
-.wrap{max-width:1240px;padding:0 52px;margin:auto}
-nav,footer,.row,.actions,.brand,.key,.commands{display:flex;align-items:center}
-nav,footer,.row,.commands{justify-content:space-between}
-nav{height:86px;border-bottom:1px solid var(--rule);gap:32px}
-nav a,.actions a,.brand{font-size:14px;text-decoration:none;font-weight:650}
-.brand{margin-right:auto;gap:11px;letter-spacing:-.5px;font-size:17px}
-.brand svg{width:38px;height:38px}
-.hero{display:grid;grid-template-columns: .95fr 1.05fr;gap:6%;align-items:center;padding:84px 0 92px}
-.eyebrow{font:600 12px/1.4 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--leaf)}
-h1,h2,h3,p{margin:0}
-h1{font-size:clamp(62px,6.7vw,92px);letter-spacing:-.079em;line-height:1.02;margin:24px 0 32px;font-weight:700}
-em{font-family:Georgia,"Times New Roman",serif;font-size:1.18em;letter-spacing:-.065em;font-weight:normal;color:var(--leaf);position:relative}
-em svg{position:absolute;width:100%;bottom:-.08em;left:0;height:.13em;overflow:visible}
-.intro{max-width:430px;color:#435951;line-height:1.6;font-size:19px;letter-spacing:-.02em}
-.actions{gap:24px;margin:30px 0 18px}
-.primary,.github{display:inline-flex;align-items:center;gap:14px;padding:13px 21px;border-radius:10px;background:var(--ink);color:white}
-.github{padding:9px 16px;gap:8px}
-.primary:hover,.github:hover{color:white;background:#076550}
-.primary span{font-size:20px;line-height:1}
-.actions a:not(.primary){border-bottom:1px solid #7e9989}
-.fine{font-size:13px;color:#566962}
-figure{position:relative;margin:0;isolation:isolate;min-width:0}
-figure:before{content:"";position:absolute;inset:-38px -30px -34px;z-index:-1;background:radial-gradient(#adbeb0 1px,transparent 1.4px) 0 0 / 14px 14px;mask-image:linear-gradient(to right,transparent,#000 20%,#000 93%,transparent)}
-.panel{border-radius:23px;color:#edf9f6;background:#102623;padding:26px 28px 23px;box-shadow:0 24px 44px -25px #0d382f80,0 2px 2px #0c29262e;min-height:418px;font-variant-numeric:tabular-nums}
-.panel .eyebrow{color:#a3bfb6;font-weight:500;font-size:11px}
-.sample{font:12px var(--mono);color:#c1d5cc;display:flex;align-items:center;gap:7px}
-.sample:before{content:"";display:block;width:7px;height:7px;background:#ffc47a;border-radius:50%}
-#pick{font-size:31px;line-height:1.3;letter-spacing:-.05em;font-weight:600;margin:6px 0 17px}
-.switches{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.switches button{background:#213c37;color:#d5e1dc;padding:9px 2px;border-radius:9px;font-size:14px;font-weight:550}
-.switches button:hover{box-shadow:inset 0 0 0 1px #95eace}
-.switches [aria-pressed=true]{background:#98eecc;color:#103c32}
-.switches [aria-pressed=true]:before{content:"✓";margin-right:6px}
-.info{margin:21px 0 8px;font-size:12px;color:#bfd5ce}
-#date{font:12px var(--mono)}
-.plot{position:relative}
-#chart{display:block;width:100%;height:173px;overflow:visible}
-#day{position:absolute;inset:0 0 0 34px;width:calc(100% - 34px);height:100%;opacity:0;margin:0;cursor:crosshair}
-.plot:focus-within{outline:2px solid #88e4c0;outline-offset:5px;border-radius:4px}
-#legend{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;border-top:1px solid #ffffff24;padding-top:14px;margin-top:10px}
-.key{gap:7px;font-size:12px;color:#d8e7df}
-.key:before{content:"";background:var(--series);border-radius:50%;height:8px;width:8px}
-.val{font:600 17px/1.7 var(--mono);color:var(--series)}
-figcaption{font-size:13px;color:#476355;text-align:center;margin:17px auto 0;background:var(--paper);width:fit-content;padding:0 10px}
-section{border-top:1px solid var(--rule);padding:60px 0}
-h2{font-size:clamp(32px,3.3vw,46px);letter-spacing:-.055em;line-height:1.15}
-h3{letter-spacing:-.03em;font-size:21px;margin:10px 0}
-.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:45px;margin-top:40px}
-.steps p,.setup p{color:#415951;font-size:16px}
-.setup{display:grid;grid-template-columns:1fr 1.35fr;gap:7%;align-items:start}
-.setup p{margin:16px 0}
-.terminal{min-width:0;background:#102623;border-radius:16px;color:#effaf6;overflow:hidden}
-.commands{padding:11px 19px;border-bottom:1px solid #ffffff25;gap:10px}
-.commands button{font-size:13px;padding:5px;color:#bfd4cc}
-.commands button[aria-pressed=true]{color:#99efca;font-weight:650;text-decoration:underline;text-underline-offset:6px}
-#copy{margin-left:auto;color:#e3f5ea;background:#24433c;border-radius:6px;padding:5px 12px}
-pre{font:13px/1.9 var(--mono);margin:0;padding:20px;white-space:pre-wrap;overflow-wrap:anywhere}
-#instruction{color:#b1d2c6;font-size:13px;line-height:1.5;margin:0 20px 22px}
-footer{border-top:1px solid var(--rule);padding:25px 0 35px;font-size:13px;gap:22px;flex-wrap:wrap}footer a:first-of-type{margin-left:auto}
-@media(max-width:1050px){.wrap{padding:0 32px}.hero{gap:4%}.panel{padding:22px}.intro{font-size:17px}h1{font-size:6.9vw}.steps{gap:24px}.key{font-size:11px}}
-@media(max-width:820px){.wrap{max-width:640px;padding:0 22px}nav{height:70px;gap:18px}nav a:nth-child(2){display:none}.hero,.setup,.steps{grid-template-columns:1fr}.hero{padding:46px 0 48px;gap:48px}h1{font-size:clamp(50px,12vw,76px);margin:18px 0 23px}.setup{gap:14px}.steps{margin-top:25px}.actions{margin:23px 0 12px}.steps h3{margin:4px 0}section{padding:40px 0}figure:before{inset:-20px -12px}.key{font-size:12px}}
-@media(max-width:500px){nav a:nth-child(3){display:none}.brand{font-size:15px;gap:8px}.brand svg{width:30px}.github{padding:8px 11px}.panel{padding:19px 15px;min-height:0}.panel .eyebrow,.sample{font-size:10px}.key{font-size:11px;gap:4px}.val{font-size:15px}.actions{gap:17px}.primary{padding:12px 16px}#pick{font-size:26px}.commands{gap:4px;padding:10px}footer{gap:14px}footer a:first-of-type{margin-left:0}footer span{width:100%}}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111213">
+  <meta name="site-kind" content="software">
+  <meta name="page-type" content="software">
+  <title>Which LLM Today? · LLM benchmark aggregator</title>
+  <meta name="description" content="Compare published LLM benchmarks over time. Inspect Claude and GPT scores, task costs and completion times in the browser or on your Linux taskbar.">
+  <meta property="og:title" content="Which LLM Today?">
+  <meta property="og:description" content="An LLM benchmark aggregator with a Linux taskbar widget and CLI.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://psilvestre.github.io/which-llm-today/">
+  <meta property="og:image" content="https://psilvestre.github.io/which-llm-today/overview.webp">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23102229'/%3E%3Cpath d='M10 44L25 25L37 37L54 15' fill='none' stroke='%2374e4cf' stroke-width='6'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="data.js"></script>
+  <script defer src="chart.js"></script>
 </head>
 <body>
-<div class="wrap">
-<nav aria-label="Main">
-<a class="brand" href="#top"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#102c29"/><path d="M7 27L16 16L23 23L33 11" fill="none" stroke="#94efca" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.2"/><circle cx="33" cy="11" r="3" fill="#94efca"/></svg>Which LLM Today?</a>
-<a href="#method">How it works</a><a href="#install">Install</a>
-<a class="github" href="https://github.com/PSilvestre/which-llm-today">GitHub ↗</a>
-</nav>
-<main id="top">
-<div class="hero">
-<div>
-<div class="eyebrow">Open source &nbsp; / &nbsp; Linux + CLI</div>
-<h1>Which LLM<br><em>Today?<svg viewBox="0 0 260 15" preserveAspectRatio="none" aria-hidden="true"><path d="M2 12 Q105 -3 254 7 Q258 8 255 10 Q98 5 4 15Z" fill="#30b889"/></svg></em></h1>
-<p class="intro">Compare coding models by quality, cost and speed. See what changed this week and get a pick right on your Linux taskbar.</p>
-<div class="actions"><a href="#install" class="primary">Get started <span>↓</span></a><a href="#method">How it works</a></div>
-<p class="fine">No API keys. No paid benchmark runs.</p>
-</div>
-<figure aria-label="Interactive comparison of three coding models">
-<div class="panel">
-<div class="row"><span class="eyebrow">Example pick</span><span class="sample">Simulated data</span></div>
-<div id="pick" aria-live="polite">Claude Fable 5.2</div>
-<div class="switches" role="group" aria-label="Choose one or more priorities">
-<button data-key="q" aria-pressed="true">Quality</button>
-<button data-key="c" aria-pressed="false">Cost</button>
-<button data-key="t" aria-pressed="false">Speed</button>
-</div>
-<div class="row info"><span id="metric">Quality index</span><span id="date"></span></div>
-<div class="plot">
-<svg id="chart" role="img" aria-label="Fourteen days of simulated model scores"></svg>
-<input id="day" type="range" min="0" max="13" value="13" aria-label="Inspect a date">
-</div>
-<div id="legend" aria-live="polite"></div>
-<noscript>Enable JavaScript to compare the example runs. You can also run the offline demo below.</noscript>
-</div>
-<figcaption>Choose priorities or inspect a day on the graph.</figcaption>
-</figure>
-</div>
-<section id="method">
-<h2>What goes into a pick?</h2>
-<div class="steps">
-<div><div class="eyebrow">01 / Evidence</div><h3>Follow the releases</h3><p>Agent Arena supplies a quality baseline. Comparable LiveNerf runs can adjust it. Open Sources to check dates, units and gaps.</p></div>
-<div><div class="eyebrow">02 / Trade-offs</div><h3>Choose your priorities</h3><p>Compare tasks per $100 or tasks per hour. With both selected, 1× means a $10 task taking 20 minutes. Turn on quality to see the adjusted index.</p></div>
-<div><div class="eyebrow">03 / Privacy</div><h3>Keep your list local</h3><p>The app reads published benchmarks. Your watchlist stays on your computer. You can <a href="https://github.com/PSilvestre/which-llm-today/blob/main/which_llm_today/METHOD.md">inspect the scoring rules</a> for every view.</p></div>
-</div>
-</section>
-<section id="install" class="setup">
-<div><h2>Try it on Linux.</h2><p>Choose the terminal, system tray or DankMaterialShell widget. Start with <a href="https://docs.astral.sh/uv/">uv</a> and Python 3.11 or newer.</p></div>
-<div class="terminal">
-<div class="commands" role="group" aria-label="Installation method"><button data-install="cli" aria-pressed="true">CLI</button><button data-install="tray" aria-pressed="false">Tray</button><button data-install="dms" aria-pressed="false">DMS</button><button id="copy">Copy</button></div>
-<pre id="code">git clone https://github.com/PSilvestre/which-llm-today.git &amp;&amp;
-cd which-llm-today &amp;&amp;
-uv run --locked which-llm-today --demo show</pre>
-<p id="instruction">The example runs offline after setup. Remove --demo to fetch public results.</p>
-</div>
-</section>
-</main>
-<footer><span>© 2026 PSilvestre and contributors</span><a href="https://github.com/PSilvestre/which-llm-today/blob/main/LICENSE">Apache 2.0</a><a href="https://github.com/PSilvestre/which-llm-today/blob/main/NOTICE">Credits</a><a href="https://github.com/PSilvestre/which-llm-today/issues">Issues ↗</a></footer>
-</div>
-<script>
-"use strict";
-// Last 14 dates from the release's offline --demo fixture at 170953b.
-// Each combination uses the Python report directly, including its missing dates.
-const data =
-{
-  q: [[137.27, 137.51, 137.14, 137.61, 138.2, 139.07, 140.55, 141.91, 142.27, 141.89, 142.76, 143.36, 142.24, 141.56],
-      [138.01, 139.36, 139.31, 140.12, 140.17, 139.68, 138.43, 137.71, 137.05, 136.26, 134.97, 134.28, 134.9, 135.02],
-      [140.1, 139.28, 138.63, 137.71, 137.71, 137.57, 138.22, 137.78, 138.22, 138.72, 139.83, 139.94, 140.37, 140.85]],
-  c: [[20.58593164, 21.41432678, 21.09340424, 21.52512587, 22.35875982, null, 24.94832714, 26.31501232, 26.34915525, 25.78001994, 27.2075287, 27.87485403, 26.01713173, 25.40317241],
-      [10.49630249, 11.0950298, 11.02728395, 11.39572669, 11.38051599, null, 10.47164492, 10.24248298, 9.99484523, 9.57168165, 8.96002459, 8.74394767, 9.18310932, 9.14266896],
-      [6.24015347, 5.91265201, 5.65167706, 5.28426942, 5.28491361, null, 5.48863085, 5.31299375, 5.48661827, 5.68582107, 6.13358941, 6.17470404, 6.34651569, 6.54060654]],
-  t: [[36.67294061, 38.61314161, 37.71859068, 37.9765836, 38.72704129, null, 41.5751696, 43.14227419, 42.11826731, 40.14300845, 42.71992203, 44.14932858, 40.7501183, 40.3221245],
-      [23.56277113, 25.51364542, 24.45817434, 25.9885699, 26.03994885, null, 22.96528484, 22.99994149, 23.07569555, 22.26265008, 20.35254968, 20.1393633, 22.82591653, 22.68398234],
-      [14.04543148, 12.63972747, 11.74794042, 9.78750267, 10.59121485, null, 12.66817982, 10.74375663, 11.34797932, 11.87625048, 14.31138762, 13.33593113, 13.57290583, 14.25035956]],
-  qc: [[135.19, 135.31, 134.99, 135.4, 135.88, null, 137.91, 139.12, 139.47, 139.16, 139.87, 140.4, 139.48, 138.87],
-      [137.87, 139.06, 139.03, 139.74, 139.8, null, 138.3, 137.64, 137.05, 136.39, 135.29, 134.67, 135.15, 135.28],
-      [141.46, 140.8, 140.28, 139.55, 139.55, null, 139.95, 139.6, 139.95, 140.35, 141.24, 141.33, 141.68, 142.08]],
-  qt: [[135.52, 135.61, 135.31, 135.76, 136.29, null, 138.44, 139.69, 140.12, 139.88, 140.57, 141.08, 140.19, 139.54],
-      [137.54, 138.66, 138.73, 139.36, 139.41, null, 138.03, 137.31, 136.64, 135.95, 134.92, 134.26, 134.52, 134.66],
-      [141.12, 140.6, 140.17, 139.77, 139.54, null, 139.54, 139.57, 139.86, 140.22, 140.8, 141.11, 141.49, 141.83]],
-  ct: [[754.94664853, 826.87443226, 795.61348072, 817.45074202, 865.88861467, null, 1037.23093207, 1135.28947708, 1109.78076423, 1034.88755844, 1162.30350471, 1230.65608959, 1060.2011958, 1024.30988084],
-      [247.3219733, 283.07465608, 269.70723341, 296.15863967, 296.34805434, null, 240.48430823, 235.5765093, 230.63800569, 213.09099929, 182.35934564, 176.09753888, 209.61288687, 207.39214136],
-      [87.64564803, 74.73430997, 66.39556537, 51.71980106, 55.97365544, null, 69.53096258, 57.08151185, 62.26203069, 67.52623515, 87.78017552, 82.34542781, 86.14065984, 93.20599497]],
-  qct: [[133.44, 133.41, 133.16, 133.55, 133.97, null, 135.8, 136.9, 137.33, 137.15, 137.68, 138.12, 137.43, 136.85],
-      [137.4, 138.36, 138.45, 138.99, 139.04, null, 137.9, 137.24, 136.64, 136.08, 135.24, 134.65, 134.76, 134.92],
-      [142.48, 142.12, 141.81, 141.61, 141.38, null, 141.27, 141.4, 141.59, 141.85, 142.21, 142.5, 142.8, 143.05]],
-};
-const $ = id => document.getElementById(id);
-const names = ["Claude Fable 5.2", "Claude Opus 5.5", "GPT-6.3 Astra"];
-const short = ["Fable 5.2","Opus 5.5","Astra 6.3"];
-const colors = ["#8ff0c9","#ffb376","#c5afff"];
-const buttons = [...document.querySelectorAll("[data-key]")];
-const units = {q:"Quality index", c:"Tasks per $100", t:"Tasks per hour", ct:"Efficiency vs. baseline"};
-const scales = {c:100,t:60,ct:200};
-const day = $("day");
-const chart = $("chart");
-let mode, rows;
-
-function selectMode() {
-  mode = buttons.filter(b => b.ariaPressed === "true").map(b => b.dataset.key).join("");
-  for (const b of buttons) b.setAttribute("aria-disabled",mode === b.dataset.key);
-  rows = data[mode].map(row => row.map(v => v === null || !scales[mode] ? v : scales[mode]/v));
-  $("metric").textContent = units[mode] || "Adjusted quality index";
-  day.value = 13;
-  draw();
-}
-
-function draw() {
-  const i = day.valueAsNumber;
-  const values = rows.map(row => row[i]);
-  const valid = values.filter(v => v !== null);
-  const winner = valid.length ? values.indexOf(Math.max(...valid)) : -1;
-  $("pick").textContent = names[winner] || "No measurement";
-  $("pick").style.color = colors[winner] || "#e2ebea";
-  const date = "Dec " + (i+1);
-  $("date").textContent = date + " / 14 days";
-  day.setAttribute("aria-valuetext",date);
-  $("legend").innerHTML = values.map((v,k) =>
-    '<div style="--series:'+colors[k]+'"><div class="key">'+short[k]+'</div><div class="val">'+
-    (v === null ? "—" : v.toFixed(2) + (mode === "ct" ? "×" : ""))+'</div></div>').join("");
-  const all = rows.flat().filter(v => v !== null);
-  const lo = Math.floor(Math.min(...all)), hi = Math.ceil(Math.max(...all));
-  const width = chart.clientWidth, right = width - 10;
-  const x = j => 36 + (right-36)*j/13;
-  const y = v => 141 - 130 * (v-lo) / (hi-lo || 1);
-  const svg = [];
-  for (let n=0; n<=4; n++) {
-    const v = lo + (hi-lo)*n/4;
-    svg.push('<path stroke="#31504a" d="M36 '+y(v)+'H'+right+'"/>');
-    svg.push('<text x="0" y="'+(y(v)+4)+'">'+Number(v.toFixed(2))+'</text>');
-  }
-  for (const j of [0,3,6,9,13]) {
-    svg.push('<text x="'+x(j)+'" y="165" text-anchor="middle">'+(j===0?"Dec ":"")+(j+1)+'</text>');
-  }
-  svg.push('<path stroke="#a2c1b7" stroke-opacity=".55" d="M'+x(i)+' 7V145"/>');
-  rows.forEach((row,k) => {
-    let prev;
-    row.forEach((v,j) => {
-      if (v === null) return;
-      if (prev !== undefined) {
-        const dash = j-prev > 1 ? ' stroke-dasharray="4 5" opacity=".55"' : "";
-        svg.push('<path fill="none" stroke="'+colors[k]+'" stroke-width="2.5" stroke-linecap="round"'+dash+
-          ' d="M'+x(prev)+' '+y(row[prev])+'L'+x(j)+' '+y(v)+'"/>');
-      }
-      prev=j;
-    });
-    if (row[i] !== null) svg.push('<circle cx="'+x(i)+'" cy="'+y(row[i])+'" r="4.3" fill="'+colors[k]+'" stroke="#102623" stroke-width="1.5"/>');
-  });
-  chart.innerHTML = '<g font-family="monospace" font-size="10.5" fill="#b3cdc3">'+svg.join("")+'</g>';
-}
-for (const b of buttons) b.onclick = () => {
-  if (mode === b.dataset.key) return;
-  b.ariaPressed = String(b.ariaPressed !== "true");
-  selectMode();
-};
-day.oninput = draw;
-day.onpointermove = e => {
-  if (e.pointerType !== "mouse") return;
-  day.value = Math.round(13*e.offsetX/(day.clientWidth-10));
-  draw();
-};
-day.onpointerleave = e => {
-  if (e.pointerType === "mouse" && !day.matches(":focus-visible")) { day.value=13; draw(); }
-};
-selectMode();
-window.addEventListener("resize", draw);
-
-const setup = {
-  cli:["uv run --locked which-llm-today --demo show","The example runs offline after setup. Remove --demo to fetch public results."],
-  tray:["uv run --locked --extra tray which-llm-today --demo tray","Use a Linux desktop with a system tray. Click the tray icon to open the comparison."],
-  dms:["just install-dms","Requires just and DankMaterialShell 2+. Enable Which LLM Today? under Plugins and add it to your bar."]
-};
-const checkout = $("code").textContent.split("\n").slice(0,2).join("\n")+"\n";
-const installers = document.querySelectorAll("[data-install]");
-for (const b of installers) b.onclick = () => {
-  for (const item of installers) item.ariaPressed = String(b===item);
-  const [cmd,help] = setup[b.dataset.install];
-  $("code").textContent = checkout + cmd;
-  $("instruction").textContent = help;
-  $("copy").textContent = "Copy";
-};
-$("copy").onclick = async () => {
-  try {
-    await navigator.clipboard.writeText($("code").textContent);
-    $("copy").textContent="Copied";
-  } catch {
-    const range = document.createRange();
-    range.selectNodeContents($("code"));
-    getSelection().removeAllRanges();
-    getSelection().addRange(range);
-    $("copy").textContent="Selected";
-  }
-};
-</script>
+  <a class="skip" href="#comparison">Skip to comparison</a>
+  <header>
+    <h1>Which LLM <em>Today?</em></h1>
+    <nav aria-label="Project">
+      <a href="#desktop">Linux widgets</a>
+      <a href="https://github.com/PSilvestre/which-llm-today">GitHub ↗</a>
+    </nav>
+    <p>An LLM benchmark aggregator tracking Claude and GPT performance over time.</p>
+  </header>
+  <main>
+    <section id="comparison" aria-label="Model comparison">
+      <div class="controls">
+        <div id="goals" role="group" aria-label="Include in comparison">
+          <button data-key="q" aria-pressed="true">Quality</button>
+          <button data-key="c" aria-pressed="false">Cost</button>
+          <button data-key="t" aria-pressed="false">Time</button>
+        </div>
+        <div id="period" role="group" aria-label="Chart period">
+          <button data-days="7" aria-pressed="true">7 days</button>
+          <button data-days="30" aria-pressed="false">30 days</button>
+        </div>
+      </div>
+      <noscript>Enable JavaScript to compare benchmark results.</noscript>
+      <p id="warning" role="status" hidden></p>
+      <div class="comparison">
+        <div class="history">
+          <div class="meta">
+            <strong id="unit"></strong>
+            <span id="direction"></span>
+          </div>
+          <div id="plot">
+            <svg id="chart" aria-hidden="true"></svg>
+            <input id="day" type="range" min="0" step="1" aria-label="Inspect a day" aria-describedby="readings">
+          </div>
+          <div class="key"><span>Published result</span><span>Missing data</span></div>
+        </div>
+        <div id="readings" aria-live="polite" aria-atomic="true">
+          <div class="meta"><strong id="kind"></strong><time id="date"></time></div>
+          <ol id="ranking"></ol>
+          <p id="confidence"></p>
+        </div>
+      </div>
+      <div class="notes">
+        <p id="scope"></p>
+        <time id="checked"></time>
+      </div>
+      <details id="sources">
+        <summary>Sources and scoring</summary>
+        <div class="method">
+          <p><a href="https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset">Agent Arena</a> <time id="arena"></time><br>
+          Quality starts with Arena’s overall index at Max effort divided by ten. The resulting score ranks models against each other.</p>
+          <p><a href="https://github.com/ninjahawk/livenerf">LiveNerf</a> <time id="live"></time><br>
+          When a model has comparable runs, its recent change on ninjahawk’s panel can shift its score by up to 2.4. Models without runs keep their Arena score.</p>
+          <p><a href="https://huggingface.co/datasets/cfahlgren1/oneshot-3d-bench/tree/6ed20f3b4b569dfb4c8ff760eed72a8c8479c64c">One-Shot 3D Bench</a> <time id="tasks"></time><br>
+          Cost and time are averages for two Blender tasks at High effort. Cost estimates use equivalent API prices. With quality selected, each doubling of cost or time subtracts two points.</p>
+          <p>With cost and time alone, the lowest cost multiplied by duration wins. Only results available on a given date count. A dashed line through one dot shows a single observation with no measured trend.
+          <a href="https://github.com/PSilvestre/which-llm-today/blob/main/which_llm_today/METHOD.md">Full methodology ↗</a></p>
+        </div>
+      </details>
+    </section>
+    <section id="desktop">
+      <div class="intro">
+        <h2>Linux widgets</h2>
+        <p>Open the same comparison from your system tray or DankMaterialShell bar. Switch to Sources to see the original measurements.</p>
+        <a href="https://github.com/PSilvestre/which-llm-today#desktop">Install the widgets on GitHub ↗</a>
+        <a href="https://github.com/PSilvestre/which-llm-today#quick-start">Use the CLI ↗</a>
+      </div>
+      <a href="overview.webp" class="shot"><img width="1048" height="1360" src="overview.webp" alt="Open full screenshot of the Linux widget’s Overview tab with the quality graph and score breakdown"></a>
+      <a href="sources.webp" class="shot"><img width="1048" height="1360" src="sources.webp" alt="Open full screenshot of the Sources tab showing LiveNerf results for the two Claude models"></a>
+    </section>
+  </main>
+  <footer>
+    <a href="https://github.com/PSilvestre/which-llm-today/blob/main/LICENSE">Apache 2.0</a>
+    <span>Adapted data from Arena and cfahlgren1 under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, and <a href="https://github.com/ninjahawk/livenerf">LiveNerf by ninjahawk</a>.</span>
+  </footer>
 </body>
 </html>
