@@ -25,6 +25,10 @@ jobs:
       - run: uv lock --check
       - run: uvx prek run --all-files
       - run: uv run --locked python -m unittest -v
+      - name: Install headless Qt libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0
       - run: uv run --locked --extra tray python -m unittest -v test_clients
       - run: python3 scripts/smoke.py
       - if: startsWith(github.ref, 'refs/tags/v') && matrix.python == '3.13'
