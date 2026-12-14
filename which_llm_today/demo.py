@@ -1,0 +1,44 @@
+"""Deterministic simulated measurements. No external data, network or user settings."""
+
+import math
+import random
+from datetime import date
+
+from .report import DEFAULT, calendar
+
+TODAY = date(2026, 12, 14)
+
+
+def sample() -> dict:
+    data = {key: {} for key in ("arena", "live", "tokrate", "tasks")}
+    noise = random.Random(24)
+    for i, name in enumerate(DEFAULT):
+        for source in data.values():
+            source[name] = {}
+        for j, day in enumerate(calendar(TODAY, 46)):
+            wave = math.sin(j / 3 + i * 2.4)
+            wobble = math.cos(j * 1.46 + i * 4) + noise.uniform(-1.4, 1.4)
+            q = (1400, 1370, 1395)[i] + 18 * wave + 3 * wobble
+            data["arena"][name][day] = {
+                "value": q,
+                "low": q - 10,
+                "high": q + 10,
+                "sessions": 1500,
+                "config": "Simulated · Max",
+            }
+            if name.startswith("Claude "):
+                data["live"][name][day] = {
+                    "value": 78 + 3 * wave + wobble,
+                    "config": "Simulated run",
+                }
+            data["tokrate"][name][day] = {
+                "value": (91, 101, 45)[i] + 8 * wave + 2 * wobble,
+                "config": "Simulated",
+            }
+            if j not in (25, 26, 37):
+                data["tasks"][name][day] = {
+                    "value": (24, 10, 6)[i] * (1 + 0.12 * wave + 0.02 * wobble),
+                    "minutes": (40, 23, 13)[i] + 2 * wave + wobble,
+                    "config": "Simulated · High",
+                }
+    return {"data": data, "demo": True}

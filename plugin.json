@@ -1,0 +1,14 @@
+{
+  "id": "modelPulse",
+  "name": "Which LLM Today?",
+  "description": "Compare LLM quality, cost and task time from your Linux taskbar",
+  "version": "1.0.0",
+  "author": "PSilvestre",
+  "type": "widget",
+  "capabilities": ["dankbar-widget"],
+  "component": "./Widget.qml",
+  "icon": "monitoring",
+  "requires": ["python"],
+  "requires_dms": ">=2.0.0",
+  "permissions": []
+}

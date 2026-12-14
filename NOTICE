@@ -1,0 +1,10 @@
+Which LLM Today?
+Copyright 2026 PSilvestre and contributors
+https://github.com/PSilvestre/which-llm-today-public
+
+The code is licensed under Apache-2.0. Third-party data retains its own terms.
+The bundled numerical task sample is adapted from One-Shot 3D Bench by
+cfahlgren1, CC BY 4.0. We extracted two cost and duration pairs per model.
+https://huggingface.co/datasets/cfahlgren1/oneshot-3d-bench/tree/6ed20f3b4b569dfb4c8ff760eed72a8c8479c64c
+https://creativecommons.org/licenses/by/4.0/
+See which_llm_today/METHOD.md for external sources and transformations.

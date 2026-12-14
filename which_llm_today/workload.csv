@@ -1,0 +1,16 @@
+model,aircraft_usd,aircraft_min,train_usd,train_min
+Claude Fable 5.2,8.10,23,7.86,18
+Claude Opus 5.5,5.02,22,3.95,21
+Claude Sonnet 5.5,2.97,21,2.21,17
+Claude Haiku 5.5,0.42,12,0.35,11
+GPT-6.3 Astra,16.18,37,7.11,22
+GPT-6.2 Astra,7.60,36,3.34,22
+GPT-6.2 Sol,1.50,20,1.68,28
+GPT-6.1 Terra,0.13,3,0.24,6
+GPT-6 Luna,0.07,11,0.04,8
+Inkling 2 Small,0.36,87,0.10,45
+Inkling 2 Mini,0.42,32,0.64,20
+Kimi K3.1 Pro,0.42,27,0.63,16
+DeepSeek V4.1 Flash,0.12,65,0.03,14
+MiniMax M3.1 Flash,0.08,48,0.07,27
+Hy4,0.46,37,0.43,22
