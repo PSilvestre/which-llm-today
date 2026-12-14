@@ -27,18 +27,25 @@ def snapshot(home: str) -> dict:
     if first["version"] != 2:
         raise ValueError("Review source labels before publishing a new report format")
     feeds = {s["key"]: s for s in first["sources"]}
-    for key in ("arena", "live", "tasks"):
+    for key in ("arena", "live", "cost", "tasks"):
         feed = feeds[key]
         if feed["error"] or not feed["last"] or not feed["enabled"]:
             raise ValueError(f"No usable {key} data. Keeping the previous publication.")
     views = {}
     for key in first["views"]:
-        report = first if key == "q" else cli("view", key)
+        # Arena omits duration. Views requiring time use one complete Blender study.
+        workload = "creative" if "t" in key else "coding"
+        cli("workload", workload)
+        report = cli("view", key)
+        if report["workload"] != workload or report["taskSource"] != (
+            "tasks" if "t" in key else "cost"
+        ):
+            raise ValueError(f"Unexpected benchmark for {key}")
         if report["view"] != key or not report["asOf"]:
             raise ValueError(f"Invalid view {key}")
         views[key] = {
             field: report[field]
-            for field in ("days", "asOf", "confidence", "lead", "stale")
+            for field in ("days", "asOf", "confidence", "lead", "stale", "workload")
         }
         views[key]["models"] = [
             {field: model[field] for field in ("name", "line", "value")}
@@ -46,7 +53,7 @@ def snapshot(home: str) -> dict:
         ]
     return {
         "checked": datetime.fromtimestamp(first["checked"], UTC).isoformat(),
-        "dates": {k: feeds[k]["last"] for k in ("arena", "live", "tasks")},
+        "dates": {k: feeds[k]["last"] for k in ("arena", "live", "cost", "tasks")},
         "views": views,
     }
 
@@ -55,5 +62,5 @@ if __name__ == "__main__":
     with TemporaryDirectory() as directory:
         data = snapshot(directory)
     payload = json.dumps(data, allow_nan=False, separators=(",", ":"))
-    (SITE / "data.js").write_text(f"const measurements = {payload};\n")
+    (SITE / "data.json").write_text(payload + "\n")
     print(data["checked"], data["dates"])
