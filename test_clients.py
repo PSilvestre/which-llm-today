@@ -43,6 +43,18 @@ class Clients(unittest.TestCase):
         self.assertIn("Agent Arena (index)", self.cli("history", "arena"))
         self.assertIn("No current pick", self.cli())
 
+    def test_radar_comparison(self) -> None:
+        history = self.cli("--demo", "history", "radar")
+        self.assertRegex(history, r"Medium +High +XHigh")
+        self.assertRegex(
+            history,
+            r"2026-12-14 +GPT-6.3 Astra +120.00 / 3.00 +127.00 / 8.00 +132.00 / 10.00",
+        )
+        self.assertEqual(history.count("GPT-6.3 Astra"), 3)
+        latest = self.cli("--demo", "sources")
+        self.assertIn("127.00 / 8.00", latest)
+        self.assertNotIn("125.00 / 6.00", latest)
+
     def test_errors_leave_preferences_unchanged(self) -> None:
         before = self.cli("show", "--json")
         for args in (["view", "x"], ["add"], ["penalty", "-1"], ["remove", "missing"]):

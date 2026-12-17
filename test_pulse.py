@@ -430,7 +430,13 @@ class Storage(unittest.TestCase):
     def test_radar_measures_separate_intervals_and_resets_on_protocol_change(
         self,
     ) -> None:
-        def batch(day: str, key: str, mins: int) -> dict:
+        def batch(
+            day: str,
+            key: str,
+            mins: int,
+            effort: str = "high",
+            score: float | None = 100,
+        ) -> dict:
             intervals = {
                 name: {
                     "started_at": f"{day}T0{i}:00:00Z",
@@ -445,8 +451,8 @@ class Storage(unittest.TestCase):
                 "points": [
                     {
                         "model": "astra",
-                        "effort": "max",
-                        "score": 100,
+                        "effort": effort,
+                        "score": score,
                         "task_intervals": intervals,
                     }
                 ],
@@ -461,17 +467,35 @@ class Storage(unittest.TestCase):
                 batch(DAYS[-4], "old", 12),
                 batch(DAYS[-3], "new", 7),
                 batch(DAYS[-3], "new", 7),
-                batch(DAYS[-3], "new", 9),
+                batch(DAYS[-3], "new", 9, "high", 120),
+                batch(DAYS[-3], "new", 7, "medium", 0),
+                batch(DAYS[-3], "new", 12, "xhigh", 135),
+                batch(DAYS[-3], "new", 21, "max"),
+                batch(DAYS[-1], "new", 3, "medium", 125),
+                batch(DAYS[-1], "new", 9, "xhigh", None),
                 partial,
             ],
         }
         result = SOURCES["radar"].read(json.dumps(feed).encode(), DAYS[-1])
-        self.assertEqual(list(result[C]), [DAYS[-3]])
-        self.assertEqual(result[C][DAYS[-3]]["value"], 8)
-        self.assertNotIn(
-            "radar",
-            build({"data": {"radar": result}}, DEFAULT, END, "t")["contributors"],
+        report = build({"data": {"radar": result}}, DEFAULT, END, "t")
+        self.assertNotIn("radar", report["contributors"])
+        radar = next(s for s in report["sources"] if s["key"] == "radar")
+        self.assertEqual(radar["lines"][2][-4:], [None, 8, None, None])
+        self.assertIsNone(radar["values"][2])
+        self.assertEqual(
+            radar["efforts"][2],
+            {
+                DAYS[-3]: {
+                    "Medium": {"score": 0, "minutes": 7},
+                    "High": {"score": 110, "minutes": 8},
+                    "XHigh": {"score": 135, "minutes": 12},
+                },
+                DAYS[-1]: {"Medium": {"score": 125, "minutes": 3}},
+            },
         )
+        feed["batches"].append(batch(DAYS[-1], "new", 10, "high", 151))
+        with self.assertRaises(ValueError):
+            SOURCES["radar"].read(json.dumps(feed).encode(), DAYS[-1])
 
     def test_local_references_and_settings(self) -> None:
         (app.CONFIG / "public-terminal.csv").write_text(

@@ -18,7 +18,7 @@ Reviewed 14 December 2026. Priority reflects the usefulness of each measurement 
 | 4 | [One-Shot 3D Bench by cfahlgren1](https://huggingface.co/datasets/cfahlgren1/oneshot-3d-bench/tree/6ed20f3b4b569dfb4c8ff760eed72a8c8479c64c) runs the same two Blender tasks across models. | Creative cost and time only. No quality vote. One run per model per task gives no reliable estimate of variance. |
 | 5 | [MarginLab](https://marginlab.ai/methodology/) runs fixed SWE-Bench Pro tasks. | Optional context only. We read its [daily status feed](https://marginlab.ai/status.json) at High effort. Different harnesses, a short local history and separate [noncommercial terms](https://marginlab.ai/license/) limit use. |
 | 6 | [Tokrate](https://tokrate.dev/methodology) aggregates contributor telemetry. | Response speed in tokens per second. The median includes first-token wait and excludes tool runs. Mixed effort, workloads, tokenizers and sample sizes make this unsuitable for scoring task duration or quality. |
-| 7 | [Codex Radar](https://codexradar.com/#intelligence-trends) publishes individual task intervals. | Daily context only. Four selected tasks and one model family cannot represent general coding performance. |
+| 7 | [Codex Radar](https://codexradar.com/#intelligence-trends) publishes run scores and individual task intervals. | Daily context only. Four selected tasks and one model family cannot represent general coding performance. |
 
 ### Independent evidence
 
@@ -57,9 +57,13 @@ For Coding, divide each model’s mean minutes by the geometric mean of Fable 5.
 
 The three studies use different harnesses and one publisher. They supply one timing factor, with no additional quality votes. Enabling Time preserves Arena Code, the LiveNerf adjustment and Arena median cost. Effort and tasks may differ between studies and Arena. Combining price and time ranks trade-offs and does not predict an individual bill or session.
 
-### Daily completion times
+### Codex effort comparison
 
-[Codex Radar’s published series](https://codexradar.com/data/intelligence-trends.json) contains separate author start and finish timestamps. We require Max effort, a graded result and all four task intervals. We deduplicate identical runs and average individual elapsed minutes across complete runs on each UTC completion date. This excludes idle gaps between tasks and judging time. We keep only the newest contiguous compatibility key for the four-task protocol. A missing day stays empty. The publisher selects successful author intervals, which can bias timing. This series appears under Sources and never alters cross-model picks. Token throughput and time to first token remain separate.
+[Codex Radar](https://codexradar.com/data/intelligence-trends.json) reports scores out of 150 for a weighted four-task suite. We use the newest contiguous series with the same compatibility key. Each Medium, High or XHigh run needs a grade and four complete author intervals. Identical intervals for the same model and effort count once.
+
+Group runs by model, effort and UTC date of the last task’s completion. Average the published scores and the elapsed minutes per task separately with equal weight per run. Timings exclude idle gaps and judging. Radar selects successful author intervals, which can bias the times.
+
+The graph and the Radar source’s JSON `lines` and `values` show High minutes per task. The `efforts` array follows watchlist order and maps dates to each available effort’s `score` and `minutes`. The table compares efforts on the same day. A dash means no complete run at that effort. No results carry forward or affect the cross-model pick.
 
 ### Local duration references
 

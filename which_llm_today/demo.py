@@ -43,6 +43,20 @@ def sample(workload: str = "coding") -> dict:
                     "minutes": (40, 23, 13, 16)[i] + 2 * wave + wobble,
                     "config": "Simulated · High",
                 }
+    data["radar"] = {
+        "GPT-6.3 Astra": {
+            day: {
+                "value": 6 + i,
+                "config": "Simulated · High",
+                "efforts": {
+                    "Medium": {"score": 120, "minutes": 3},
+                    "High": {"score": 125 + i, "minutes": 6 + i},
+                    "XHigh": {"score": 132, "minutes": 10},
+                },
+            }
+            for i, day in enumerate(calendar(TODAY, 3))
+        }
+    }
     for name, history in data["tasks"].items():
         data["cost"][name] = {
             day: {"value": p["value"], "config": "Simulated · Max"}

@@ -21,6 +21,7 @@ RAW = "https://raw.githubusercontent.com/ninjahawk/livenerf/main/results/"
 TASK = "https://huggingface.co/datasets/cfahlgren1/oneshot-3d-bench/tree/6ed20f3b4b569dfb4c8ff760eed72a8c8479c64c"
 TERMINAL = "https://www.vals.ai/benchmarks/terminal-bench-4-1"
 EDITION = "2026-12-11"
+RADAR_EFFORTS = {"medium": "Medium", "high": "High", "xhigh": "XHigh"}
 
 
 def valid_name(name: str) -> bool:
@@ -70,6 +71,19 @@ class Source:
                 if "value" not in measurement:
                     raise ValueError("Missing quality")
                 self.check(name, day, measurement, today)
+            return
+        if self.parse is radar:
+            efforts = point["efforts"]
+            if not efforts or not efforts.keys() <= set(RADAR_EFFORTS.values()):
+                raise ValueError("Invalid Radar efforts")
+            for result in efforts.values():
+                _radar_score(result["score"])
+                minutes = result["minutes"]
+                if type(minutes) not in (int, float) or not 0 < minutes <= self.maximum:
+                    raise ValueError("Invalid Radar duration")
+            high = efforts.get("High", {}).get("minutes")
+            if point["value"] != high or not valid_name(point["config"]):
+                raise ValueError("Invalid Radar reading")
             return
         if self.role in ("Cost", "Duration") and number("value") <= 0:
             raise ValueError("Invalid task data")
@@ -212,6 +226,12 @@ def studies(today: str) -> dict[str, Series]:
     return data
 
 
+def _radar_score(score: float) -> float:
+    if type(score) not in (int, float) or not 0 <= score <= 150:
+        raise ValueError("Invalid Radar score")
+    return score
+
+
 def radar(payload: bytes) -> Iterable[Row]:
     """Keep only complete four-task runs from the latest compatible protocol."""
     feed = json.loads(payload)
@@ -221,15 +241,19 @@ def radar(payload: bytes) -> Iterable[Row]:
     key = batches[0]["compatibility_key"]
     if not key:
         raise ValueError("Missing protocol identity")
-    samples = defaultdict(list)
+    samples = defaultdict(lambda: defaultdict(list))
     seen = set()
     for batch in batches:
         if batch["compatibility_key"] != key:
             break
-        if batch["protocol"] != "codex-four-weighted-150-v2":
+        if (
+            batch["protocol"] != "codex-four-weighted-150-v2"
+            or batch.get("score_max", 150) != 150
+        ):
             raise ValueError("Unrecognized four-task protocol")
         for run in batch["points"]:
-            if run["effort"] != "max" or run["score"] is None:
+            effort = RADAR_EFFORTS.get(run["effort"])
+            if not effort or run["score"] is None:
                 continue
             intervals = run.get("task_intervals") or {}
             if set(intervals) != {"combined", "pelican", "pompeii", "candy"}:
@@ -244,19 +268,29 @@ def radar(payload: bytes) -> Iterable[Row]:
                     raise ValueError("Invalid task interval")
                 times.append((end.astimezone(UTC), (end - start).total_seconds() / 60))
             name = feed["models"][run["model"]]
-            identity = (name, tuple(sorted(times)))
+            identity = (name, effort, tuple(sorted(times)))
             if identity in seen:
                 continue
             seen.add(identity)
             day = max(times)[0].date().isoformat()
-            samples[name, day].extend(minutes for _, minutes in times)
-    for (name, day), values in samples.items():
+            samples[name, day][effort].append(
+                (_radar_score(run["score"]), mean(minutes for _, minutes in times))
+            )
+    for (name, day), groups in samples.items():
+        efforts = {
+            effort: {
+                "score": round(mean(score for score, _ in runs), 4),
+                "minutes": round(mean(minutes for _, minutes in runs), 4),
+            }
+            for effort, runs in groups.items()
+        }
         yield (
             name,
             day,
             {
-                "value": round(mean(values), 4),
-                "config": f"Max · {len(values)} tasks · {key[:10]}",
+                "value": efforts.get("High", {}).get("minutes"),
+                "efforts": efforts,
+                "config": f"High · 4 tasks/run · {key[:10]}",
             },
         )
 
@@ -461,7 +495,7 @@ SOURCES = {
         "Codex Radar",
         "min",
         "Context",
-        "Mean time per task · four complete intervals per run at Max. Latest compatible series only. No ranking impact.",
+        "Daily means · score out of 150 and minutes per task. Four tasks per run. No ranking impact.",
         ("https://codexradar.com/data/intelligence-trends.json",),
         radar,
         maximum=10000,

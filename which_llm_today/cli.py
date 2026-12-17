@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 from .app import execute
 from .report import PENALTIES, VIEWS
+from .sources import RADAR_EFFORTS
 
 COMMANDS = {
     "sync": "Check due feeds and show the recommendation (default)",
@@ -51,6 +52,33 @@ def number(value: float | None, unit: str = "") -> str:
         return "—"
     text = f"{value:.4f}" if 0 < value < 0.1 else f"{value:.2f}"
     return "$" + text if unit == "$" else text + unit
+
+
+def _radar_table(source: dict, names: list[str], *, latest: bool) -> str:
+    def cell(result: dict | None) -> str:
+        if result is None:
+            return "—"
+        return number(result["score"]) + " / " + number(result["minutes"])
+
+    rows = [["UTC date", "Model", *RADAR_EFFORTS.values()]]
+    for day in sorted(set(source["dates"])) if latest else source["days"]:
+        for name, date, history in zip(
+            names, source["dates"], source["efforts"], strict=True
+        ):
+            if day in history and (not latest or day == date):
+                rows.append(
+                    [
+                        day,
+                        name,
+                        *(cell(history[day].get(e)) for e in RADAR_EFFORTS.values()),
+                    ]
+                )
+    caption = "Codex Radar · score out of 150 / min per task"
+    return (
+        caption
+        + "\n"
+        + (table(rows) if len(rows) > 1 else "No observations for these models.")
+    )
 
 
 def render(report: dict, command: str, value: str | None) -> str:
@@ -169,7 +197,10 @@ def render(report: dict, command: str, value: str | None) -> str:
         )
     if command == "sources":
         rows = [["Source", "Role", "Model", "Date", "Age", "Reading", "Setup"]]
+        radar = ""
         for f in report["sources"]:
+            if f["key"] == "radar" and f["enabled"]:
+                radar = "\n\n" + _radar_table(f, names, latest=True)
             for name, d, age, v, config, minutes in zip(
                 names, f["dates"], f["ages"], f["values"], f["configs"], f["minutes"]
             ):
@@ -190,7 +221,7 @@ def render(report: dict, command: str, value: str | None) -> str:
                         status or config or "—",
                     ]
                 )
-        return table(rows)
+        return table(rows) + radar
     if command == "history":
         days, lines = report["days"], [m["line"] for m in models]
         label += " · " + report["unit"]
@@ -198,6 +229,8 @@ def render(report: dict, command: str, value: str | None) -> str:
             source = next((s for s in report["sources"] if s["key"] == value), None)
             if not source:
                 raise ValueError("unknown source, see 'which-llm-today sources'")
+            if value == "radar":
+                return _radar_table(source, names, latest=False)
             label = f"{source['label']} ({source['unit']})"
             days, lines = source["days"], source["lines"]
         rows = [["UTC date", *names]]

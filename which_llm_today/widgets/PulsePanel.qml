@@ -22,6 +22,7 @@ Column {
     readonly property var feed: report.sources[selected]
     readonly property var models: report.models
     readonly property bool overview: page === 0
+    readonly property bool radar: page === 1 && feed.key === "radar"
     readonly property bool managing: page === 2
     readonly property string mode: report.view
     readonly property bool quality: mode === "q"
@@ -214,7 +215,7 @@ Column {
             x: 14; y: 12
             width: parent.width - stamp.width - 38
             font.weight: Font.DemiBold
-            text: (panel.report.demo ? "Demo  ·  " : "") + (panel.overview ? panel.metric : panel.feed.label + " · " + panel.feed.unit)
+            text: (panel.report.demo ? "Demo  ·  " : "") + (panel.overview ? panel.metric : panel.radar ? "High · min/task" : panel.feed.label + " · " + panel.feed.unit)
         }
         Label {
             id: stamp
@@ -238,9 +239,45 @@ Column {
             centered: false
         }
     }
+    Column {
+        visible: panel.radar && !panel.choosing
+        width: parent.width
+        spacing: 6
+        Repeater {
+            model: panel.radar ? [-1, ...panel.models.map((m,i) => i).filter(i => panel.feed.dates[i])] : []
+            Row {
+                id: comparison
+                required property int modelData
+                readonly property bool header: modelData < 0
+                readonly property string day: header ? "" : panel.cursor < 0 ? panel.feed.dates[modelData] : panel.dates[panel.cursor]
+                readonly property var results: panel.feed.efforts?.[modelData]?.[day]
+                width: panel.width
+                height: header ? 20 : 36
+                Label {
+                    width: parent.width - 306
+                    height: parent.height
+                    text: comparison.header ? "Model · UTC" : panel.models[comparison.modelData].name + "\n" + comparison.day
+                    color: comparison.header ? panel.subtle : panel.seriesColor(comparison.modelData)
+                }
+                Repeater {
+                    model: ["Medium", "High", "XHigh"]
+                    Label {
+                        required property string modelData
+                        readonly property var result: comparison.results?.[modelData]
+                        width: 102
+                        height: comparison.height
+                        horizontalAlignment: Text.AlignRight
+                        color: modelData === "High" ? panel.accent : comparison.header ? panel.subtle : panel.ink
+                        font.weight: modelData === "High" ? Font.DemiBold : Font.Normal
+                        text: comparison.header ? modelData : result ? result.score.toFixed(1) + " · " + result.minutes.toFixed(1) + "m" : "—"
+                    }
+                }
+            }
+        }
+    }
     Row {
         width: parent.width
-        visible: !panel.managing && !panel.choosing
+        visible: !panel.managing && !panel.choosing && !panel.radar
         Repeater {
             model: panel.comparing ? ["MODEL","QUALITY","COST","TIME",panel.cursor >= 0 ? "CHART" : panel.showDate ? "AS OF" : panel.higher ? "SCORE" : "RESULT"] :
                 panel.overview ? ["MODEL",panel.study ? "SCORE %" : "ARENA /10",panel.study ? "COST" : "LIVE Δ",panel.cursor >= 0 ? "CHART" : "SCORE"] : ["MODEL","LATEST","CHART",panel.feed.role==="Workload"?"MINUTES":"QUALITY Δ"]
@@ -258,7 +295,7 @@ Column {
     }
     ListView {
         id: scores
-        visible: !panel.managing && !panel.choosing
+        visible: !panel.managing && !panel.choosing && !panel.radar
         width: parent.width
         height: Math.min(5,panel.models.length)*32
         clip: true

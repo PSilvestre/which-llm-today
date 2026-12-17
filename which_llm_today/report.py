@@ -195,8 +195,12 @@ def _source(key: str, state: dict, names: list[str], today: date) -> dict:
     last = max(dates, default="")
     end = date.fromisoformat(last) if last else today
     axis = calendar(end, WINDOW)
+    if key == "radar":
+        first = next((i for i, d in enumerate(axis) if any(d in h for h in series)), 0)
+        axis = axis[min(first, WINDOW - 7) :]
     rows = [h.get(d, {}) for h, d in zip(series, dates)]
-    return dict(
+
+    source = dict(
         key=key,
         label=spec.label,
         role=spec.role,
@@ -217,6 +221,16 @@ def _source(key: str, state: dict, names: list[str], today: date) -> dict:
             key, {"enabled": True, "error": "", "checked": 0}
         ),
     )
+    if key == "radar":
+        source["efforts"] = [
+            {
+                d: p["efforts"]
+                for d, p in h.items()
+                if "efforts" in p and (d in axis or d == latest)
+            }
+            for h, latest in zip(series, dates)
+        ]
+    return source
 
 
 WEIGHTS = (0.0, WEIGHT / 2, WEIGHT, WEIGHT * 1.5)
